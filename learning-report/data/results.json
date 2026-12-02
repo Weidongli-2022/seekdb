@@ -1,0 +1,819 @@
+{
+  "environment": {
+    "date": "2026-12-02T10:55:28.176074+08:00",
+    "platform": "Windows-10-10.0.26300-SP0",
+    "python": "3.11.9",
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12500H",
+    "sqlite": "3.45.1",
+    "numpy": "2.4.6",
+    "faiss": "1.11.0"
+  },
+  "original_experiments": [
+    {
+      "script": "e01_sql_index.py",
+      "exit_code": 0,
+      "stdout": "SCAN resource; USE TEMP B-TREE FOR ORDER BY rows: 10\nrows satisfying collection_id and seq: 20\nSEARCH resource USING COVERING INDEX idx_a (collection_id=? AND active=? AND seq>?) rows: 10\nSEARCH resource USING INDEX idx_a (collection_id=? AND active=? AND seq>?) rows: 10\nSEARCH resource USING COVERING INDEX idx_b (collection_id=? AND seq>?) rows: 10\n"
+    },
+    {
+      "script": "e02_wal_snapshot.py",
+      "exit_code": 0,
+      "stdout": "same reader, then new read: (129, 129, 89)\nexit after commit: False reopened price: 129\nexit after commit: True reopened price: 89\n"
+    },
+    {
+      "script": "e03_filter.py",
+      "exit_code": 0,
+      "stdout": "front exact: [1, 2, 3]\nlimit: 10 returned: [1, 2, 3] hits: 3\nlimit: 16 returned: [1, 2, 3] hits: 3\nlimit: 17 returned: [1, 2, 3] hits: 3\ntail exact: [15, 16, 17]\nlimit: 10 returned: [] hits: 0\nlimit: 16 returned: [15, 16] hits: 2\nlimit: 17 returned: [15, 16, 17] hits: 3\n"
+    },
+    {
+      "script": "e05_async_versions.py",
+      "exit_code": 0,
+      "stdout": "source ('T2', 'T1') 0 (1, 1) old\nsource ('T2', 'T1') 2 (1, 0) new\nsource ('T1', 'T2') 1 (1, 0) old\nsource ('T1', 'T2') 2 (0, 1) new\ndefinition ('T1', 'T2') 1 (1, 0) old\ndefinition ('T1', 'T2') 2 (0, 1) new\nretry ('T1', 'T2') 2 (1, 0) old\nretry ('T1', 'T2') 3 (0, 1) new\nreinsert ('T1', 'T2') 2 (1, 0) old\nreinsert ('T1', 'T2') 3 (0, 1) new\n"
+    },
+    {
+      "script": "e06_recovery.py",
+      "exit_code": 0,
+      "stdout": "after rollback: READY old, jobs: 0\npublished before exit: False ('PENDING', None) updated: 1 after: ('READY', 'new')\npublished before exit: True ('READY', 'new') updated: 0 after: ('READY', 'new')\n"
+    }
+  ],
+  "sql_index": [
+    {
+      "case": "scan",
+      "plan": [
+        "SCAN resource",
+        "USE TEMP B-TREE FOR ORDER BY"
+      ],
+      "rows": 10,
+      "vm_steps": 33105,
+      "first_row": [
+        9814,
+        490
+      ],
+      "last_row": [
+        9994,
+        499
+      ]
+    },
+    {
+      "case": "equality_before_range",
+      "plan": [
+        "SEARCH resource USING COVERING INDEX idx_a (collection_id=? AND active=? AND seq>?)"
+      ],
+      "rows": 10,
+      "vm_steps": 75,
+      "first_row": [
+        9814,
+        490
+      ],
+      "last_row": [
+        9994,
+        499
+      ]
+    },
+    {
+      "case": "with_title_lookup",
+      "plan": [
+        "SEARCH resource USING INDEX idx_a (collection_id=? AND active=? AND seq>?)"
+      ],
+      "rows": 10,
+      "vm_steps": 96,
+      "first_row": [
+        9814,
+        490,
+        "doc-9814"
+      ],
+      "last_row": [
+        9994,
+        499,
+        "doc-9994"
+      ]
+    },
+    {
+      "case": "range_before_active",
+      "plan": [
+        "SEARCH resource USING COVERING INDEX idx_b (collection_id=? AND seq>?)"
+      ],
+      "rows": 10,
+      "vm_steps": 132,
+      "first_row": [
+        9814,
+        490
+      ],
+      "last_row": [
+        9994,
+        499
+      ]
+    }
+  ],
+  "wal_checkpoint": {
+    "before_main_sha256": "0efed0510ad44fa37ee3239a68cb41d8e2840b55abb00ed3b44a1036e5fb6e6b",
+    "after_commit_main_sha256": "0efed0510ad44fa37ee3239a68cb41d8e2840b55abb00ed3b44a1036e5fb6e6b",
+    "after_checkpoint_main_sha256": "e941917e71c7e816ba6581b81a31e6be33dd024d1b30bcc9b861979f810a4606",
+    "wal_bytes_after_commit": 4152,
+    "wal_bytes_after_checkpoint": 0,
+    "reopened_price": 89,
+    "price_after_checkpoint": 89,
+    "checkpoint_result": [
+      0,
+      0,
+      0
+    ],
+    "integrity_check": "ok",
+    "fault": "process exit after COMMIT; OS continues running"
+  },
+  "filter": {
+    "rows": [
+      {
+        "limit": 10,
+        "near": {
+          "found": [
+            1,
+            2,
+            3
+          ],
+          "recall": 1.0
+        },
+        "far": {
+          "found": [],
+          "recall": 0.0
+        }
+      },
+      {
+        "limit": 16,
+        "near": {
+          "found": [
+            1,
+            2,
+            3
+          ],
+          "recall": 1.0
+        },
+        "far": {
+          "found": [
+            15,
+            16
+          ],
+          "recall": 0.6666666666666666
+        }
+      },
+      {
+        "limit": 17,
+        "near": {
+          "found": [
+            1,
+            2,
+            3
+          ],
+          "recall": 1.0
+        },
+        "far": {
+          "found": [
+            15,
+            16,
+            17
+          ],
+          "recall": 1.0
+        }
+      }
+    ],
+    "binomial_p_at_10": 0.6172172136000003,
+    "binomial_n_for_95_percent": 19,
+    "binomial_p_at_target": 0.953776316870742,
+    "assumption": "independent Bernoulli p=0.3"
+  },
+  "hybrid": {
+    "query": "红色 户外 背包",
+    "records": [
+      {
+        "id": "A",
+        "title": "红色 马克杯 陶瓷",
+        "kind": "cup",
+        "rgb": [
+          235,
+          25,
+          25
+        ],
+        "active": true,
+        "bm25": 0.9444616088408513,
+        "color_cosine": 0.9888712315198916,
+        "color_vector": [
+          0.9888712315198916,
+          0.10519906718296719,
+          0.10519906718296719
+        ]
+      },
+      {
+        "id": "B",
+        "title": "红色 旅行 背包",
+        "kind": "bag",
+        "rgb": [
+          220,
+          45,
+          45
+        ],
+        "active": true,
+        "bm25": 1.6376087894007965,
+        "color_cosine": 0.9606162623190594,
+        "color_vector": [
+          0.9606162623190594,
+          0.1964896900198076,
+          0.1964896900198076
+        ]
+      },
+      {
+        "id": "C",
+        "title": "蓝色 户外 背包",
+        "kind": "bag",
+        "rgb": [
+          45,
+          95,
+          220
+        ],
+        "active": true,
+        "bm25": 2.4849066497880004,
+        "color_cosine": 0.18455957621888894,
+        "color_vector": [
+          0.18455957621888894,
+          0.3896257720176544,
+          0.9022912615145682
+        ]
+      },
+      {
+        "id": "D",
+        "title": "红色 折叠椅 露营",
+        "kind": "chair",
+        "rgb": [
+          220,
+          60,
+          60
+        ],
+        "active": true,
+        "bm25": 0.9444616088408513,
+        "color_cosine": 0.933007822647968,
+        "color_vector": [
+          0.933007822647968,
+          0.25445667890399126,
+          0.25445667890399126
+        ]
+      },
+      {
+        "id": "E",
+        "title": "绿色 背包 轻便",
+        "kind": "bag",
+        "rgb": [
+          45,
+          165,
+          80
+        ],
+        "active": true,
+        "bm25": 0.6931471805599453,
+        "color_cosine": 0.23833221359956921,
+        "color_vector": [
+          0.23833221359956921,
+          0.8738847831984204,
+          0.4237017130659008
+        ]
+      },
+      {
+        "id": "F",
+        "title": "酒红色 背包 防水",
+        "kind": "bag",
+        "rgb": [
+          170,
+          30,
+          55
+        ],
+        "active": false,
+        "bm25": 0.6931471805599453,
+        "color_cosine": 0.9383104519234987,
+        "color_vector": [
+          0.9383104519234987,
+          0.1655841973982645,
+          0.3035710285634849
+        ]
+      },
+      {
+        "id": "G",
+        "title": "黄色 马克杯 陶瓷",
+        "kind": "cup",
+        "rgb": [
+          230,
+          185,
+          35
+        ],
+        "active": true,
+        "bm25": 0.0,
+        "color_cosine": 0.7737925767903623,
+        "color_vector": [
+          0.7737925767903623,
+          0.6223983769835523,
+          0.11775104429418556
+        ]
+      },
+      {
+        "id": "H",
+        "title": "蓝色 折叠椅 露营",
+        "kind": "chair",
+        "rgb": [
+          45,
+          95,
+          220
+        ],
+        "active": true,
+        "bm25": 0.0,
+        "color_cosine": 0.18455957621888894,
+        "color_vector": [
+          0.18455957621888894,
+          0.3896257720176544,
+          0.9022912615145682
+        ]
+      }
+    ],
+    "rrf_c": 60,
+    "bm25_k1": 1.2,
+    "bm25_b": 0.75,
+    "tokenization": "space-separated manually assigned terms",
+    "rows": [
+      {
+        "depth": 2,
+        "bags_only": false,
+        "text_ranking": [
+          "C",
+          "B"
+        ],
+        "color_ranking": [
+          "A",
+          "B"
+        ],
+        "fused": [
+          "B",
+          "A",
+          "C"
+        ],
+        "rrf_scores": {
+          "C": 0.01639344262295082,
+          "B": 0.03225806451612903,
+          "A": 0.01639344262295082
+        }
+      },
+      {
+        "depth": 3,
+        "bags_only": false,
+        "text_ranking": [
+          "C",
+          "B",
+          "A"
+        ],
+        "color_ranking": [
+          "A",
+          "B",
+          "D"
+        ],
+        "fused": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ],
+        "rrf_scores": {
+          "C": 0.01639344262295082,
+          "B": 0.03225806451612903,
+          "A": 0.032266458495966696,
+          "D": 0.015873015873015872
+        }
+      },
+      {
+        "depth": 3,
+        "bags_only": true,
+        "text_ranking": [
+          "C",
+          "B",
+          "E"
+        ],
+        "color_ranking": [
+          "B",
+          "E",
+          "C"
+        ],
+        "fused": [
+          "B",
+          "C",
+          "E"
+        ],
+        "rrf_scores": {
+          "C": 0.032266458495966696,
+          "B": 0.03252247488101534,
+          "E": 0.03200204813108039
+        }
+      }
+    ],
+    "image_encoder": "normalized mean foreground RGB",
+    "text_color_encoder": "red keyword maps to [1,0,0]"
+  },
+  "lease_and_group": {
+    "lease": {
+      "stale_rows": 0,
+      "current_rows": 1,
+      "result": "worker-B"
+    },
+    "group": {
+      "before": [
+        "PENDING",
+        "PENDING"
+      ],
+      "during_publish_transaction": [
+        "PENDING",
+        "PENDING"
+      ],
+      "after": [
+        "READY",
+        "FAILED"
+      ]
+    }
+  },
+  "vector": {
+    "seed": 2026,
+    "n": 20000,
+    "dimension": 64,
+    "queries": 1500,
+    "k": 10,
+    "threads": 1,
+    "dtype": "float32",
+    "distribution": "independent standard Gaussian",
+    "warmup_queries": 150,
+    "repeat": 3,
+    "hnsw": [
+      {
+        "ef_search": 16,
+        "recall": 0.4288666666666667,
+        "qps": 24486.63764183885,
+        "p50_ms": 0.03905,
+        "p99_ms": 0.0577,
+        "runs": [
+          {
+            "run": 1,
+            "recall": 0.4288666666666667,
+            "qps": 24486.63764183885,
+            "p50_ms": 0.03905,
+            "p99_ms": 0.0569,
+            "total_seconds": 0.0612579
+          },
+          {
+            "run": 2,
+            "recall": 0.4288666666666667,
+            "qps": 25942.670157973567,
+            "p50_ms": 0.0366,
+            "p99_ms": 0.0577,
+            "total_seconds": 0.0578198
+          },
+          {
+            "run": 3,
+            "recall": 0.4288666666666667,
+            "qps": 24250.89000766328,
+            "p50_ms": 0.0395,
+            "p99_ms": 0.0594,
+            "total_seconds": 0.0618534
+          }
+        ]
+      },
+      {
+        "ef_search": 40,
+        "recall": 0.6385333333333333,
+        "qps": 14797.978004285495,
+        "p50_ms": 0.0651,
+        "p99_ms": 0.0888,
+        "runs": [
+          {
+            "run": 1,
+            "recall": 0.6385333333333333,
+            "qps": 13190.45433200901,
+            "p50_ms": 0.0734,
+            "p99_ms": 0.1013,
+            "total_seconds": 0.1137186
+          },
+          {
+            "run": 2,
+            "recall": 0.6385333333333333,
+            "qps": 14797.978004285495,
+            "p50_ms": 0.0651,
+            "p99_ms": 0.0888,
+            "total_seconds": 0.1013652
+          },
+          {
+            "run": 3,
+            "recall": 0.6385333333333333,
+            "qps": 15037.217112353075,
+            "p50_ms": 0.0641,
+            "p99_ms": 0.0842,
+            "total_seconds": 0.0997525
+          }
+        ]
+      },
+      {
+        "ef_search": 100,
+        "recall": 0.8331333333333333,
+        "qps": 7118.451025056948,
+        "p50_ms": 0.1353,
+        "p99_ms": 0.1871,
+        "runs": [
+          {
+            "run": 1,
+            "recall": 0.8331333333333333,
+            "qps": 6343.814442581713,
+            "p50_ms": 0.1565,
+            "p99_ms": 0.1871,
+            "total_seconds": 0.2364508
+          },
+          {
+            "run": 2,
+            "recall": 0.8331333333333333,
+            "qps": 7180.111665096616,
+            "p50_ms": 0.1351,
+            "p99_ms": 0.1654,
+            "total_seconds": 0.2089104
+          },
+          {
+            "run": 3,
+            "recall": 0.8331333333333333,
+            "qps": 7118.451025056948,
+            "p50_ms": 0.1353,
+            "p99_ms": 0.1947,
+            "total_seconds": 0.21072
+          }
+        ]
+      },
+      {
+        "ef_search": 200,
+        "recall": 0.9216666666666666,
+        "qps": 3591.472407914647,
+        "p50_ms": 0.2709,
+        "p99_ms": 0.3562,
+        "runs": [
+          {
+            "run": 1,
+            "recall": 0.9216666666666666,
+            "qps": 3111.9376417487592,
+            "p50_ms": 0.2954,
+            "p99_ms": 0.4839,
+            "total_seconds": 0.4820148
+          },
+          {
+            "run": 2,
+            "recall": 0.9216666666666666,
+            "qps": 3690.9775775572816,
+            "p50_ms": 0.2633,
+            "p99_ms": 0.3562,
+            "total_seconds": 0.4063964
+          },
+          {
+            "run": 3,
+            "recall": 0.9216666666666666,
+            "qps": 3591.472407914647,
+            "p50_ms": 0.2709,
+            "p99_ms": 0.3445,
+            "total_seconds": 0.417656
+          }
+        ]
+      },
+      {
+        "ef_search": 400,
+        "recall": 0.9686666666666667,
+        "qps": 1675.7273243092066,
+        "p50_ms": 0.5792,
+        "p99_ms": 0.9364,
+        "runs": [
+          {
+            "run": 1,
+            "recall": 0.9686666666666667,
+            "qps": 1675.7273243092066,
+            "p50_ms": 0.5792,
+            "p99_ms": 0.9481,
+            "total_seconds": 0.8951337
+          },
+          {
+            "run": 2,
+            "recall": 0.9686666666666667,
+            "qps": 1675.005401892421,
+            "p50_ms": 0.5792,
+            "p99_ms": 0.9364,
+            "total_seconds": 0.8955195
+          },
+          {
+            "run": 3,
+            "recall": 0.9686666666666667,
+            "qps": 1715.9730551046996,
+            "p50_ms": 0.56135,
+            "p99_ms": 0.8952,
+            "total_seconds": 0.8741396
+          }
+        ]
+      }
+    ],
+    "graphs": [
+      {
+        "m": 12,
+        "build_seconds": 2.8346162,
+        "serialized_bytes": 7366662,
+        "recall": 0.8331333333333333,
+        "qps": 7118.451025056948,
+        "p50_ms": 0.1353,
+        "p99_ms": 0.1871
+      },
+      {
+        "m": 24,
+        "build_seconds": 4.5275738,
+        "serialized_bytes": 9281838,
+        "recall": 0.9362666666666667,
+        "qps": 4750.897761313629,
+        "p50_ms": 0.19655,
+        "p99_ms": 0.2559,
+        "runs": [
+          {
+            "run": 1,
+            "recall": 0.9362666666666667,
+            "qps": 4684.772583961275,
+            "p50_ms": 0.2086,
+            "p99_ms": 0.2559,
+            "total_seconds": 0.3201863
+          },
+          {
+            "run": 2,
+            "recall": 0.9362666666666667,
+            "qps": 4750.897761313629,
+            "p50_ms": 0.19655,
+            "p99_ms": 0.3667,
+            "total_seconds": 0.3157298
+          },
+          {
+            "run": 3,
+            "recall": 0.9362666666666667,
+            "qps": 5043.8902516733115,
+            "p50_ms": 0.1933,
+            "p99_ms": 0.2445,
+            "total_seconds": 0.2973895
+          }
+        ]
+      }
+    ],
+    "ef_construction": 80,
+    "ivf_nlist": 64,
+    "ivf": [
+      {
+        "nprobe": 1,
+        "recall": 0.09806666666666666,
+        "qps": 45406.38716512789,
+        "p50_ms": 0.0208,
+        "p99_ms": 0.0335,
+        "runs": [
+          {
+            "run": 1,
+            "recall": 0.09806666666666666,
+            "qps": 48000.30720196609,
+            "p50_ms": 0.0196,
+            "p99_ms": 0.0323,
+            "total_seconds": 0.0312498
+          },
+          {
+            "run": 2,
+            "recall": 0.09806666666666666,
+            "qps": 44998.02008711617,
+            "p50_ms": 0.0209,
+            "p99_ms": 0.0342,
+            "total_seconds": 0.0333348
+          },
+          {
+            "run": 3,
+            "recall": 0.09806666666666666,
+            "qps": 45406.38716512789,
+            "p50_ms": 0.0208,
+            "p99_ms": 0.0335,
+            "total_seconds": 0.033035
+          }
+        ],
+        "mean_scanned_vectors": 323.324
+      },
+      {
+        "nprobe": 4,
+        "recall": 0.2809333333333333,
+        "qps": 24526.074487323287,
+        "p50_ms": 0.039,
+        "p99_ms": 0.0557,
+        "runs": [
+          {
+            "run": 1,
+            "recall": 0.2809333333333333,
+            "qps": 26471.460236337196,
+            "p50_ms": 0.0363,
+            "p99_ms": 0.0526,
+            "total_seconds": 0.0566648
+          },
+          {
+            "run": 2,
+            "recall": 0.2809333333333333,
+            "qps": 21819.959153036467,
+            "p50_ms": 0.0411,
+            "p99_ms": 0.0757,
+            "total_seconds": 0.0687444
+          },
+          {
+            "run": 3,
+            "recall": 0.2809333333333333,
+            "qps": 24526.074487323287,
+            "p50_ms": 0.039,
+            "p99_ms": 0.0557,
+            "total_seconds": 0.0611594
+          }
+        ],
+        "mean_scanned_vectors": 1293.194
+      },
+      {
+        "nprobe": 16,
+        "recall": 0.6422,
+        "qps": 8603.591253703846,
+        "p50_ms": 0.1134,
+        "p99_ms": 0.1474,
+        "runs": [
+          {
+            "run": 1,
+            "recall": 0.6422,
+            "qps": 9557.19599515259,
+            "p50_ms": 0.1009,
+            "p99_ms": 0.1351,
+            "total_seconds": 0.1569498
+          },
+          {
+            "run": 2,
+            "recall": 0.6422,
+            "qps": 8262.965005241475,
+            "p50_ms": 0.1151,
+            "p99_ms": 0.1818,
+            "total_seconds": 0.1815329
+          },
+          {
+            "run": 3,
+            "recall": 0.6422,
+            "qps": 8603.591253703846,
+            "p50_ms": 0.1134,
+            "p99_ms": 0.1474,
+            "total_seconds": 0.1743458
+          }
+        ],
+        "mean_scanned_vectors": 5180.011333333333
+      },
+      {
+        "nprobe": 64,
+        "recall": 1.0,
+        "qps": 2373.606257965427,
+        "p50_ms": 0.3645,
+        "p99_ms": 0.9933,
+        "runs": [
+          {
+            "run": 1,
+            "recall": 1.0,
+            "qps": 2362.227788680771,
+            "p50_ms": 0.3645,
+            "p99_ms": 1.2201,
+            "total_seconds": 0.6349938
+          },
+          {
+            "run": 2,
+            "recall": 1.0,
+            "qps": 2556.8468010693073,
+            "p50_ms": 0.3561,
+            "p99_ms": 0.9933,
+            "total_seconds": 0.5866601
+          },
+          {
+            "run": 3,
+            "recall": 1.0,
+            "qps": 2373.606257965427,
+            "p50_ms": 0.395,
+            "p99_ms": 0.9668,
+            "total_seconds": 0.6319498
+          }
+        ],
+        "mean_scanned_vectors": 20000.0
+      }
+    ],
+    "ivf_build_seconds": 0.1720383,
+    "ivf_serialized_bytes": 5297035,
+    "reference_check": {
+      "blas_batch_recall": 0.9999333333333333,
+      "direct_reference_recall": 1.0,
+      "boundary_cases": [
+        {
+          "query_id": 1133,
+          "candidate_ids": [
+            1075,
+            9007
+          ],
+          "squared_l2_float64": [
+            71.7293161988407,
+            71.7293177730053
+          ]
+        }
+      ]
+    },
+    "xb_sha256": "2e4ab62a89973499ca3cd3fe59a7a508cf53ae38f9f777da771e2b4f748822f2",
+    "xq_sha256": "6cc2c853cf4f11ec2b6f8a98bfb2cc07a390676546d5997f2e833bd5bd997bf4"
+  }
+}
