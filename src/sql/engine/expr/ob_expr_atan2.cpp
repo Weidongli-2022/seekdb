@@ -16,6 +16,7 @@
 
 #define USING_LOG_PREFIX SQL_ENG
 #include "ob_expr_atan2.h"
+#include "share/ob_math_compat.h"
 
 using namespace oceanbase::common;
 using namespace oceanbase::sql;
@@ -42,7 +43,6 @@ int ObExprAtan2::calc_result_typeN(ObExprResType &type,
   int ret = OB_SUCCESS;
   if (OB_UNLIKELY(NULL == types || type_num <= 0 || type_num > 2)) {
     ret = OB_ERR_PARAM_SIZE;
-    LOG_WARN("Invalid argument.", K(ret), K(types), K(type_num));
   } else {
     if (1 == type_num) {
       ret = calc_trig_function_result_type1(type, types[0], type_ctx);
@@ -64,7 +64,7 @@ int calc_atan2_expr(const ObExpr &expr, ObEvalCtx &ctx, ObDatum &res_datum)
       res_datum.set_null();
     } else if (ObDoubleType == expr.args_[0]->datum_meta_.type_) {
       const double arg = radian->get_double();
-      res_datum.set_double(atan(arg));
+      res_datum.set_double(math_compat::atan(arg));
     }
   } else { // 2 == expr.arg_cnt_
     // calc atan2(y/x)
@@ -85,7 +85,6 @@ int calc_atan2_expr(const ObExpr &expr, ObEvalCtx &ctx, ObDatum &res_datum)
       number::ObNumber x_nmb(x->get_number());
       if (y_nmb.is_zero() && x_nmb.is_zero()) {
         ret = OB_NUMERIC_OVERFLOW;
-        LOG_WARN("calc atan2(0,0) failed", K(ret));
       } else {
         number::ObNumber res_nmb;
         ObEvalCtx::TempAllocGuard alloc_guard(ctx);
@@ -96,7 +95,7 @@ int calc_atan2_expr(const ObExpr &expr, ObEvalCtx &ctx, ObDatum &res_datum)
       }
     } else if (ObDoubleType == arg0->datum_meta_.type_
               && ObDoubleType == arg1->datum_meta_.type_) {
-      res_datum.set_double(atan2(y->get_double(), x->get_double()));
+      res_datum.set_double(math_compat::atan2(y->get_double(), x->get_double()));
     } else {
       ret = OB_ERR_UNEXPECTED;
     }
@@ -112,7 +111,6 @@ int ObExprAtan2::cg_expr(ObExprCGCtx &expr_cg_ctx, const ObRawExpr &raw_expr,
   UNUSED(raw_expr);
   if (OB_UNLIKELY(1 != rt_expr.arg_cnt_ && 2 != rt_expr.arg_cnt_)) {
     ret = OB_ERR_PARAM_SIZE;
-    LOG_WARN("invalid arg cnt of expr", K(ret), K(rt_expr));
   } else {
     rt_expr.eval_func_ = calc_atan2_expr;
   }

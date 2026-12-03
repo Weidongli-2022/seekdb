@@ -148,11 +148,11 @@ static bool is_internal_err(int error_code)
 // match precedence (the matched ObPLConditionType; INVALID_TYPE == no match).
 // Local mirror of ObPLEH::match_action_value (which is private). `exception` carries
 // the legacy codegen path's numeric code (MySQL errno in MySQL mode) for the ERROR_CODE
-// compare; `ob_err` is the raw OB-internal code, used only to exclude OB-internal
+// compare; `ob_err` retains error severity and excludes OB-internal
 // errors from SQLEXCEPTION/OTHERS (handler conditions never name internal codes, and
 // some convert to an unmapped -1, so checking the raw code here is strictly correct).
 static int64_t match_condition(const ObPLConditionValue &action, const ObPLConditionValue &exception,
-                               int ob_err)
+                               int ob_err, bool is_warning)
 {
   int64_t precedence = INVALID_TYPE;
   switch (action.type_) {
@@ -165,12 +165,17 @@ static int64_t match_condition(const ObPLConditionValue &action, const ObPLCondi
                     && 0 == STRNCMP(action.sql_state_, exception.sql_state_, exception.str_len_))
                    ? SQL_STATE : INVALID_TYPE;
       break;
+    // A successful statement can carry an exception-class warning or note.
+    // Generic handlers must use severity as well as SQLSTATE; exact matches above
+    // continue to accept the condition's actual errno/state.
     case SQL_EXCEPTION:
-      precedence = (classify_sqlstate(exception.sql_state_) == SQL_EXCEPTION
+      precedence = (OB_SUCCESS != ob_err
+                    && classify_sqlstate(exception.sql_state_) == SQL_EXCEPTION
                     && !is_internal_err(ob_err)) ? SQL_EXCEPTION : INVALID_TYPE;
       break;
     case SQL_WARNING:
-      precedence = (classify_sqlstate(exception.sql_state_) == SQL_WARNING) ? SQL_WARNING : INVALID_TYPE;
+      precedence = (is_warning || classify_sqlstate(exception.sql_state_) == SQL_WARNING)
+                   ? SQL_WARNING : INVALID_TYPE;
       break;
     case NOT_FOUND:
       precedence = (classify_sqlstate(exception.sql_state_) == NOT_FOUND) ? NOT_FOUND : INVALID_TYPE;
@@ -197,7 +202,8 @@ static int64_t match_condition(const ObPLConditionValue &action, const ObPLCondi
 // (try_handle) and the raised-warning path (try_handle_warning).
 static int run_matched_handler(ObPLExecCtx *ctx, const ObPLDeclareHandlerStmt *eh,
                                const ObPLConditionValue &exception, int mysql_errno,
-                               int ob_err, CtrlState &ctrl, bool &handled, bool &is_exit)
+                               int ob_err, CtrlState &ctrl, bool &handled, bool &is_exit,
+                               const char *caught_message = NULL, bool is_warning = false)
 {
   typedef ObPLDeclareHandlerStmt::DeclareHandler::HandlerDesc HandlerDesc;
   int ret = OB_SUCCESS;
@@ -215,7 +221,7 @@ static int run_matched_handler(ObPLExecCtx *ctx, const ObPLDeclareHandlerStmt *e
     if (OB_ISNULL(desc)) { continue; }
     const int64_t level = h.get_level();
     for (int64_t j = 0; j < desc->get_conditions().count(); ++j) {
-      const int64_t pre = match_condition(desc->get_condition(j), exception, ob_err);
+      const int64_t pre = match_condition(desc->get_condition(j), exception, ob_err, is_warning);
       if (pre < 0) { continue; }
       const bool better = (NULL == chosen)
           || (level > best_level)
@@ -238,7 +244,13 @@ static int run_matched_handler(ObPLExecCtx *ctx, const ObPLDeclareHandlerStmt *e
       // user SIGNALs (OB_ERR_SIGNAL_EXCEPTION), whose message is user-supplied and lives
       // on the buffer.
       const char *live_msg = wb->get_err_msg();
-      if ((OB_ISNULL(live_msg) || '\0' == live_msg[0])
+      if (OB_NOT_NULL(caught_message) && '\0' != caught_message[0]) {
+        // A matched warning's text lives in the WarningItem slot; the error slot that a bare
+        // RESIGNAL reads is empty. Install the selected condition's text and normalized errno
+        // as the authoritative caught condition before the snapshot below. set_error copies the
+        // string, so the caller's WarningItem pointer need not outlive this call.
+        wb->set_error(caught_message, mysql_errno);
+      } else if ((OB_ISNULL(live_msg) || '\0' == live_msg[0])
           && OB_SUCCESS != ob_err && OB_ERR_SIGNAL_EXCEPTION != ob_err) {
         wb->set_error(ob_strerror(ob_err), wb->get_err_code());  // keep errno, restore message
       }
@@ -316,20 +328,25 @@ static int try_handle(ObPLExecCtx *ctx, const ObPLDeclareHandlerStmt *eh, int er
 // same search; is_exit is reported so the caller can unwind.
 static int try_handle_warning(ObPLExecCtx *ctx, const ObPLDeclareHandlerStmt *eh,
                               int warn_errno, const char *warn_sql_state,
+                              const char *warn_message, bool is_warning,
                               CtrlState &ctrl, bool &handled, bool &is_exit)
 {
   int ret = OB_SUCCESS;
   handled = false;
   is_exit = false;
   if (OB_NOT_NULL(eh) && OB_NOT_NULL(warn_sql_state) && '\0' != warn_sql_state[0]) {
+    // Normalize once: the same MySQL errno is the matching key and the SQLCODE
+    // installed on handler entry (and re-read by a bare RESIGNAL).
+    const int mysql_warn_errno = (warn_errno < 0) ? ob_mysql_errno(warn_errno) : warn_errno;
     ObPLConditionValue exception;
     exception.type_ = SQL_STATE;
-    exception.error_code_ = warn_errno;
+    exception.error_code_ = mysql_warn_errno;
     exception.sql_state_ = warn_sql_state;
     exception.str_len_ = STRLEN(warn_sql_state);
-    // ob_err == OB_SUCCESS: a warning is never an OB-internal error, so it is not excluded
-    // from the SQLWARNING/SQLEXCEPTION class match.
-    ret = run_matched_handler(ctx, eh, exception, warn_errno, OB_SUCCESS, ctrl, handled, is_exit);
+    // Successful-statement conditions keep ob_err == OB_SUCCESS. Their actual
+    // warning/note level is independent of SQLSTATE; only errors match SQLEXCEPTION.
+    ret = run_matched_handler(ctx, eh, exception, mysql_warn_errno, OB_SUCCESS, ctrl, handled, is_exit,
+                              warn_message, is_warning);
   }
   return ret;
 }
@@ -344,7 +361,9 @@ static int exec_block(ObPLExecCtx *ctx, const ObPLStmtBlock *block, CtrlState &c
         const_cast<ObPLStmtBlock *>(block)->get_eh());
     for (int64_t i = 0; OB_SUCC(ret) && Ctrl::NORMAL == ctrl.flow && i < stmts.count(); ++i) {
       common::ObWarningBuffer *wb = common::ob_get_tsi_warning_buffer();
+      const common::ObWarningBuffer *const wb_before = wb;
       const uint32_t warn_before = OB_NOT_NULL(wb) ? wb->get_total_warning_count() : 0;
+      const uint64_t reset_before = OB_NOT_NULL(wb) ? wb->get_warning_reset_generation() : 0;
       int sret = SMART_CALL(exec_stmt(ctx, stmts.at(i), ctrl));
       if (OB_SUCCESS != sret) {
         // A statement raised a condition: search this block's handlers.
@@ -382,37 +401,53 @@ static int exec_block(ObPLExecCtx *ctx, const ObPLStmtBlock *block, CtrlState &c
         // -- mirror that here. Only a non-block statement triggers the search: a nested block
         // already ran this check for whichever of its own statements actually raised, so
         // gating on PL_BLOCK fires the search exactly once, at the innermost raising statement.
+        // A CALL is a statement in its own right: conditions left by the callee
+        // become the CALL's diagnostics and must select the caller's handler.
+        // MySQL Bug#23032 exists precisely because handlers in a caller did not
+        // see warnings raised in a sub-procedure.
         wb = common::ob_get_tsi_warning_buffer();
-        if (OB_NOT_NULL(wb) && wb->get_total_warning_count() > warn_before
-            && wb->get_readable_warning_count() > 0) {
-          const ObWarningBuffer::WarningItem *item =
-              wb->get_warning_item(wb->get_readable_warning_count() - 1);
-          if (OB_NOT_NULL(item)) {
-            // A warning-class SIGNAL is appended with only an errno (OB_ERR_SIGNAL_WARN) and an
-            // empty sqlstate; recover the class from the errno so the SQLWARNING match works.
+        // Dynamic SQL can reset the diagnostic area through SPI too. A
+        // reset invalidates the old count even if the new count happens to equal
+        // it. Observe the buffer's actual reset rather than guessing from syntax.
+        // Without a reset, only appended slots are new; a diagnostic read or a
+        // warning-free callee must not replay a retained condition. A callee's
+        // consumed conditions have already been removed by reset_warning().
+        const bool resets_da = OB_NOT_NULL(wb)
+            && (wb != wb_before || wb->get_warning_reset_generation() != reset_before);
+        if (OB_NOT_NULL(wb) && wb->get_readable_warning_count() > 0
+            && (resets_da || wb->get_total_warning_count() > warn_before)) {
+          const uint32_t total_after = wb->get_total_warning_count();
+          const uint32_t readable = wb->get_readable_warning_count();
+          uint32_t first_new = 0;
+          if (!resets_da && total_after > warn_before) {
+            const uint32_t new_warnings = total_after - warn_before;
+            first_new = (readable > new_warnings) ? (readable - new_warnings) : 0;
+          }
+          bool whandled = false;
+          bool wexit = false;
+          for (uint32_t widx = first_new;
+               OB_SUCC(ret) && !whandled && widx < readable;
+               ++widx) {
+            const ObWarningBuffer::WarningItem *item = wb->get_warning_item(widx);
+            if (OB_ISNULL(item)) {
+              continue;
+            }
+            const int warn_code = item->get_code();
             const char *wss = item->get_sql_state();
-            if (OB_ISNULL(wss) || '\0' == wss[0]) { wss = ob_sqlstate(item->get_code()); }
-            const ObPLConditionType wcls = classify_sqlstate(wss);
-            if (SQL_WARNING == wcls || NOT_FOUND == wcls) {
-              // Search this statement's block and each enclosing block, innermost first. An EXIT
-              // handler in an outer scope is not copied into the inner block's eh (only CONTINUE
-              // handlers are passed down), so the warning search must climb the block chain the
-              // way an error propagates by return code -- and stop at the first match.
-              bool whandled = false;
-              bool wexit = false;
-              for (const ObPLStmtBlock *b = block;
-                   OB_SUCC(ret) && !whandled && OB_NOT_NULL(b);
-                   b = b->get_block()) {
-                const ObPLDeclareHandlerStmt *beh = static_cast<const ObPLDeclareHandlerStmt *>(
-                    const_cast<ObPLStmtBlock *>(b)->get_eh());
-                if (OB_NOT_NULL(beh)) {
-                  ret = try_handle_warning(ctx, beh, item->get_code(), wss, ctrl, whandled, wexit);
-                }
-              }
-              if (OB_SUCC(ret) && whandled && wexit) {
-                break;  // EXIT handler: leave this block (EXITING unwinds to the declaring one)
+            if (OB_ISNULL(wss) || '\0' == wss[0]) { wss = ob_sqlstate(warn_code); }
+            for (const ObPLStmtBlock *b = block;
+                 OB_SUCC(ret) && !whandled && OB_NOT_NULL(b);
+                 b = b->get_block()) {
+              const ObPLDeclareHandlerStmt *beh = static_cast<const ObPLDeclareHandlerStmt *>(
+                  const_cast<ObPLStmtBlock *>(b)->get_eh());
+              if (OB_NOT_NULL(beh)) {
+                ret = try_handle_warning(ctx, beh, warn_code, wss, item->get(),
+                                         USER_WARN == item->log_level_, ctrl, whandled, wexit);
               }
             }
+          }
+          if (OB_SUCC(ret) && whandled && wexit) {
+            break;  // EXIT handler: leave this block (EXITING unwinds to the declaring one)
           }
         }
       }
@@ -450,6 +485,14 @@ static int exec_assign(ObPLExecCtx *ctx, const ObPLAssignStmt *s)
 {
   int ret = OB_SUCCESS;
   CK (OB_NOT_NULL(s));
+  // A user-variable SET starts its statement diagnostics before RHS evaluation.
+  for (int64_t i = 0; OB_SUCC(ret) && i < s->get_into().count(); ++i) {
+    const ObRawExpr *into = s->get_into_expr(i);
+    if (OB_NOT_NULL(into) && T_OP_GET_USER_VAR == into->get_expr_type()) {
+      common::ob_reset_tsi_warning_buffer();
+      break;
+    }
+  }
   for (int64_t i = 0; OB_SUCC(ret) && i < s->get_into().count(); ++i) {
     int64_t result_idx = OB_INVALID_INDEX;
     const ObRawExpr *into = s->get_into_expr(i);
@@ -491,7 +534,6 @@ static int exec_assign(ObPLExecCtx *ctx, const ObPLAssignStmt *s)
         // Composite (record / collection) write targets are not reachable in MySQL-only parsing;
         // leave them unsupported rather than ship an untested deep-copy path.
         ret = OB_NOT_SUPPORTED;
-        LOG_WARN("[pl-interp] composite obj-access assignment not supported yet", K(ret), K(i));
       } else if (OB_UNLIKELY(!into_addr.is_ext() || 0 == into_addr.get_ext())) {
         // The for-write obj-access evaluates to an extend objparam whose value is an
         // ObPlCompiteWrite*; is_ext() (not the stricter is_pl_extend()) is the right guard
@@ -499,7 +541,6 @@ static int exec_assign(ObPLExecCtx *ctx, const ObPLAssignStmt *s)
         // extend_type no longer satisfies is_pl_extend(), but the value is still the address
         // (mirrors ObSPIService::check_exist_in_into_exprs: CK(into.is_ext()) + get_ext()).
         ret = OB_ERR_UNEXPECTED;
-        LOG_WARN("[pl-interp] obj-access write target has no address", K(ret));
       } else {
         ObPlCompiteWrite *cw = reinterpret_cast<ObPlCompiteWrite *>(into_addr.get_ext());
         ObObj *dest = OB_NOT_NULL(cw) ? reinterpret_cast<ObObj *>(cw->value_addr_) : NULL;
@@ -508,13 +549,11 @@ static int exec_assign(ObPLExecCtx *ctx, const ObPLAssignStmt *s)
         CK (OB_NOT_NULL(cw), OB_NOT_NULL(dest), OB_NOT_NULL(dest_type));
         if (OB_SUCC(ret) && final_type.get_not_null() && rhs.is_null()) {
           ret = OB_ERR_NUMERIC_OR_VALUE_ERROR;
-          LOG_WARN("[pl-interp] NOT NULL obj-access target assigned NULL", K(ret));
         }
         OZ (ObSPIService::spi_copy_datum(ctx, alloc, &rhs, dest, dest_type));
       }
     } else {
       ret = OB_NOT_SUPPORTED;
-      LOG_WARN("[pl-interp] assignment target is not a simple variable yet", K(ret), K(i));
     }
   }
   return ret;
@@ -751,6 +790,15 @@ static int exec_call(ObPLExecCtx *ctx, const ObPLCallStmt *s)
 {
   int ret = OB_SUCCESS;
   CK (OB_NOT_NULL(s), OB_NOT_NULL(ctx), OB_NOT_NULL(ctx->allocator_), OB_NOT_NULL(ctx->params_));
+  // A CALL is its own statement and therefore starts a fresh diagnostics area:
+  // conditions raised by earlier statements of this block are not visible after
+  // it, and the callee's conditions are what the caller sees. This is the
+  // statement-level counterpart of the SELECT exemption in spi_execute --
+  // without it, a read-only SELECT no longer clearing the buffer would let a
+  // caller's stale warning leak past CALL.
+  if (OB_SUCC(ret)) {
+    common::ob_reset_tsi_warning_buffer();
+  }
   const int64_t argc = OB_SUCC(ret) ? s->get_params().count() : 0;
   ObArenaAllocator tmp_alloc(GET_PL_MOD_STRING(PL_MOD_IDX::OB_PL_ARENA), OB_MALLOC_NORMAL_BLOCK_SIZE);
   ObObjParam **argv = NULL;
@@ -760,7 +808,6 @@ static int exec_call(ObPLExecCtx *ctx, const ObPLCallStmt *s)
     storage = static_cast<ObObjParam *>(tmp_alloc.alloc(sizeof(ObObjParam) * argc));
     if (OB_ISNULL(argv) || OB_ISNULL(storage)) {
       ret = OB_ALLOCATE_MEMORY_FAILED;
-      LOG_WARN("[pl-interp] failed to allocate call argv", K(ret), K(argc));
     }
   }
   for (int64_t i = 0; OB_SUCC(ret) && i < argc; ++i) {
@@ -851,6 +898,17 @@ static int exec_call(ObPLExecCtx *ctx, const ObPLCallStmt *s)
                                            OB_INVALID_ID /*package_id*/, final_type.get_type_info_id()));
         }
       }
+    } else if (p.is_out() && OB_INVALID_INDEX == p.out_idx_
+               && OB_NOT_NULL(act_expr)
+               && T_OP_GET_USER_VAR == act_expr->get_expr_type()) {
+      // A user variable used as an OUT/INOUT actual has no local slot: resolve_inout_param
+      // leaves out_idx_ at OB_INVALID_INDEX for T_OP_GET_USER_VAR, and the actual is not an
+      // obj-access expression either, so neither branch above fires and the callee's result
+      // was silently dropped. Write it back through the same helper exec_assign uses for
+      // variable targets -- spi_set_variable already handles T_OP_GET_USER_VAR by taking the
+      // name from the compiled expr and serializing the value into its own SET statement, so
+      // storage[i] only has to be valid for the duration of this call.
+      OZ (ObSPIService::spi_set_variable_to_expr(ctx, p.param_, &storage[i]));
     }
   }
   return ret;
@@ -1004,21 +1062,18 @@ static int exec_signal(ObPLExecCtx *ctx, const ObPLSignalStmt *s)
       // sqlstate from the warning buffer too (see effective_raised_condition).
       ret = OB_ERR_SIGNAL_EXCEPTION;  // a non-warning SIGNAL raises
     }
-    LOG_WARN("[pl-interp] SIGNAL processed", K(ret), K(error_code),
-             "sql_state", ObString(s->get_sql_state()));
   } else if (OB_SUCC(ret)) {
     // Error-code SIGNAL: raise the resolved OB error code directly.
     ret = s->get_ob_error_code();
     if (OB_SUCCESS == ret) {
       ret = OB_ERROR;  // a SIGNAL must raise something the handler search can see
     }
-    LOG_WARN("[pl-interp] SIGNAL raised", K(ret), "sql_state", ObString(s->get_sql_state()));
   }
   return ret;
 }
 
-// EXECUTE IMMEDIATE / dynamic SQL. The resolver also lowers session-variable
-// assignments such as `SET @uservar = expr` (and `SET @@sysvar = ...`) to this.
+// EXECUTE IMMEDIATE / dynamic SQL. The resolver also lowers user-variable
+// assignments with a subquery RHS to this path.
 // Mirrors codegen visit(ObPLExecuteStmt): evaluate USING actuals into ObObjParams,
 // then call spi_execute_immediate, which computes the SQL-text expr and runs it.
 static int exec_execute(ObPLExecCtx *ctx, const ObPLExecuteStmt *s)
@@ -1040,7 +1095,6 @@ static int exec_execute(ObPLExecCtx *ctx, const ObPLExecuteStmt *s)
     storage = static_cast<ObObjParam *>(tmp_alloc.alloc(sizeof(ObObjParam) * param_count));
     if (OB_ISNULL(params) || OB_ISNULL(storage)) {
       ret = OB_ALLOCATE_MEMORY_FAILED;
-      LOG_WARN("[pl-interp] failed to allocate USING params", K(ret), K(param_count));
     }
   }
   for (int64_t i = 0; OB_SUCC(ret) && i < param_count; ++i) {
@@ -1166,8 +1220,6 @@ static int exec_stmt(ObPLExecCtx *ctx, const ObPLStmt *stmt, CtrlState &ctrl)
         break;
       default:
         ret = OB_NOT_SUPPORTED;
-        LOG_WARN("[pl-interp] statement type not implemented yet",
-                 K(ret), "stmt_type", static_cast<int64_t>(stmt->get_type()));
         break;
     }
   }
@@ -1182,7 +1234,6 @@ int ObPLInterpreter::execute()
   ObPLFunctionAST *ast = func.get_ast();
   if (OB_ISNULL(ast)) {
     ret = OB_NOT_SUPPORTED;
-    LOG_WARN("[pl-interp] no retained AST on function", K(ret), K(func.get_routine_id()));
   } else {
     CtrlState ctrl;
     OZ (exec_block(&ctx, ast->get_body(), ctrl));
@@ -1199,8 +1250,6 @@ int ObPLInterpreter::execute()
       // without RETURN" (the %s in the *user* message is not substituted in the
       // reference), so leaving the default error message is what mysqltest wants.
       ret = OB_ER_SP_NORETURNEND;
-      LOG_WARN("[pl-interp] function ended without RETURN", K(ret),
-               K(func.get_function_name()));
     }
   }
   return ret;

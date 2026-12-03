@@ -18,7 +18,7 @@
 #include "share/object/ob_array_cast.h"
 #include "common/json_type/ob_json_parse.h"
 #include "share/ob_lob_access_utils.h"
-#include <fast_float/fast_float.h>
+#include "rust/number_parser.h"
 #include "share/object/ob_obj_cast_util.h"
 #include <string>
 #include <regex>
@@ -34,10 +34,8 @@ int ObVectorDataCast::cast(common::ObIAllocator &alloc, ObIArrayType *src, const
   const ObCollectionBasicType *dst_type  = dynamic_cast<const ObCollectionBasicType *>(static_cast<const ObCollectionArrayType *>(dst_coll_type)->element_type_);
   if (OB_UNLIKELY(!src_type || !dst_type)) {
     ret = OB_ERR_ARRAY_TYPE_MISMATCH;
-    LOG_WARN("unexpected status: invalid argument", K(ret), KP(src_type), KP(dst_type));
   } else if (dim_cnt_ != src->size()) {
     ret = OB_ERR_INVALID_VECTOR_DIM;
-    LOG_WARN("invalid array size", K(ret), K(dim_cnt_), K(src->size()));
     LOG_USER_ERROR(OB_ERR_INVALID_VECTOR_DIM, dim_cnt_, src->size());
   }
   for (int64_t i = 0; i < src->size() && OB_SUCC(ret); i++) {
@@ -61,7 +59,6 @@ int ObVectorDataCast::cast(common::ObIAllocator &alloc, ObIArrayType *src, const
         }
       } else {
         ret = OB_NOT_SUPPORTED;
-        LOG_WARN("dest obj type of vector is not supported", K(ret), K(dst_obj_type));
       }
     }
   }
@@ -76,7 +73,6 @@ int ObArrayFixedSizeCast::cast(common::ObIAllocator &alloc, ObIArrayType *src, c
   const ObCollectionBasicType *dst_type  = dynamic_cast<const ObCollectionBasicType *>(static_cast<const ObCollectionArrayType *>(dst_coll_type)->element_type_);
   if (OB_UNLIKELY(!src_type || !dst_type)) {
     ret = OB_ERR_ARRAY_TYPE_MISMATCH;
-    LOG_WARN("unexpected status: invalid argument", K(ret), KP(src_type), KP(dst_type));
   }
   for (int64_t i = 0; i < src->size() && OB_SUCC(ret); i++) {
     ObObj src_elem;
@@ -198,7 +194,6 @@ int ObArrayCastUtils::cast_add_element(common::ObIAllocator &alloc, ObObj &src_e
   if (OB_FAIL(ObObjCaster::to_type(dst_obj_type, cast_ctx, src_elem, res))) {
   } else if (dst_obj_type == ObVarcharType &&
       OB_FAIL(obj_accuracy_check(cast_ctx, out_acc, cs_type, res, buf_obj, res_obj))) {
-    LOG_WARN("varchar type length is too long", K(ret), K(res.get_string_len()));
   } else {
     switch (dst_obj_type) {
       case ObTinyIntType : {
@@ -305,7 +300,7 @@ int ObArrayCastUtils::cast_add_element(common::ObIAllocator &alloc, ObObj &src_e
     LOG_WARN("failed to push back array value", K(ret));                                        \
   }
 
-int ObArrayCastUtils::add_json_node_to_array(common::ObIAllocator &alloc, ObJsonNode &j_node, const ObCollectionTypeBase *elem_type, ObIArrayType *dst)
+int ObArrayCastUtils::add_json_node_to_array(common::ObIAllocator &alloc, ObIJsonBase &j_node, const ObCollectionTypeBase *elem_type, ObIArrayType *dst)
 {
   int ret = OB_SUCCESS;
   if (j_node.json_type() == ObJsonNodeType::J_NULL) {
@@ -314,17 +309,16 @@ int ObArrayCastUtils::add_json_node_to_array(common::ObIAllocator &alloc, ObJson
   } else if (j_node.json_type() == ObJsonNodeType::J_ARRAY) {
     const ObCollectionArrayType *array_type = dynamic_cast<const ObCollectionArrayType *>(elem_type);
     ObIArrayType *child_array = nullptr;
-    ObJsonArray *json_arr = static_cast<ObJsonArray *>(&j_node);
     if (OB_ISNULL(array_type)) {
       ret = OB_ERR_ARRAY_TYPE_MISMATCH;
-      LOG_WARN("unexpected element type", K(ret), K(elem_type->type_id_));
     } else if (OB_FAIL(ObArrayTypeObjFactory::construct(alloc, *array_type, child_array))) {
-    } else if (json_arr->element_count() == 0 && array_type->element_type_->type_id_ != OB_BASIC_TYPE) {
+    } else if (j_node.element_count() == 0 && array_type->element_type_->type_id_ != OB_BASIC_TYPE) {
       ret = OB_ERR_ARRAY_TYPE_MISMATCH;
-      LOG_WARN("array dimension dismatch", K(ret), K(array_type->element_type_));
     }
-    for (int i = 0; i < json_arr->element_count() && OB_SUCC(ret); i++) {
-      if (OB_FAIL(add_json_node_to_array(alloc, *(*json_arr)[i], array_type->element_type_, child_array))) {
+    for (int i = 0; i < j_node.element_count() && OB_SUCC(ret); i++) {
+      ObIJsonBase *element = nullptr;
+      if (OB_FAIL(j_node.get_array_element(i, element))) {
+      } else if (OB_FAIL(add_json_node_to_array(alloc, *element, array_type->element_type_, child_array))) {
       }
     }
     if (OB_SUCC(ret)) {
@@ -338,7 +332,6 @@ int ObArrayCastUtils::add_json_node_to_array(common::ObIAllocator &alloc, ObJson
     const ObCollectionBasicType *basic_type = dynamic_cast<const ObCollectionBasicType *>(elem_type);
     if (OB_ISNULL(basic_type)) {
       ret = OB_ERR_ARRAY_TYPE_MISMATCH;
-      LOG_WARN("unexpected element type", K(ret), K(elem_type->type_id_));
     } else {
       ObObjType dst_obj_type = basic_type->basic_meta_.get_obj_type();
       switch (dst_obj_type) {
@@ -376,7 +369,6 @@ int ObArrayCastUtils::add_json_node_to_array(common::ObIAllocator &alloc, ObJson
         }
         case ObDecimalIntType: {
           ret = OB_NOT_SUPPORTED;
-          LOG_WARN("not supported", K(ret));
           break;
         }
         case ObUFloatType:
@@ -476,7 +468,6 @@ int ObArrayCastUtils::add_vector_element(const double value, const ObCollectionT
   const ObCollectionBasicType *basic_type = dynamic_cast<const ObCollectionBasicType *>(elem_type);
   if (OB_ISNULL(basic_type)) {
     ret = OB_ERR_ARRAY_TYPE_MISMATCH;
-    LOG_WARN("unexpected element type", K(ret), K(elem_type->type_id_));
   } else {
     ObObjType dst_obj_type = basic_type->basic_meta_.get_obj_type();
     switch (dst_obj_type) {
@@ -514,7 +505,6 @@ int ObArrayCastUtils::add_vector_element(const double value, const ObCollectionT
       }
       case ObDecimalIntType: {
         ret = OB_NOT_SUPPORTED;
-        LOG_WARN("not supported", K(ret));
         break;
       }
       case ObFloatType: {
@@ -555,10 +545,42 @@ static inline void skip_whitespace_and_spliter(const char*& start, const char* e
   }
 }
 
-int ObArrayCastUtils::string_cast_map(common::ObIAllocator &alloc, 
-                                      ObString &arr_text, 
-                                      ObIArrayType *&dst, 
-                                      const ObCollectionMapType *dst_map_type, 
+static void normalize_collection_nulls(std::string &src_text)
+{
+  // Collection text accepts SQL NULL tokens outside quoted string data.
+  // Normalize only unquoted tokens; string contents and escaped quotes are data.
+  bool in_string = false;
+  bool escaped = false;
+  for (size_t i = 0; i < src_text.size(); ++i) {
+    const char ch = src_text[i];
+    if (in_string) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch == '\\') {
+        escaped = true;
+      } else if (ch == '"') {
+        in_string = false;
+      }
+    } else if (ch == '"') {
+      in_string = true;
+    } else if (is_null_string_start(ch)
+               && src_text.size() - i >= ObArrayCastUtils::NULL_STR_LEN
+               && ObString(ObArrayCastUtils::NULL_STR_LEN, src_text.data() + i).case_compare("null") == 0
+               && (i == 0 || is_whitespace(src_text[i - 1]) || src_text[i - 1] == ':'
+                   || src_text[i - 1] == '[' || src_text[i - 1] == ',')
+               && (i + ObArrayCastUtils::NULL_STR_LEN == src_text.size()
+                   || is_whitespace(src_text[i + ObArrayCastUtils::NULL_STR_LEN]) || src_text[i + ObArrayCastUtils::NULL_STR_LEN] == ','
+                   || src_text[i + ObArrayCastUtils::NULL_STR_LEN] == ']' || src_text[i + ObArrayCastUtils::NULL_STR_LEN] == '}')) {
+      src_text.replace(i, ObArrayCastUtils::NULL_STR_LEN, "null");
+      i += ObArrayCastUtils::NULL_STR_LEN - 1;
+    }
+  }
+}
+
+int ObArrayCastUtils::string_cast_map(common::ObIAllocator &alloc,
+                                      ObString &arr_text,
+                                      ObIArrayType *&dst,
+                                      const ObCollectionMapType *dst_map_type,
                                       ObCastMode cast_mode,
                                       const bool is_sparse_vector)
 {
@@ -567,22 +589,19 @@ int ObArrayCastUtils::string_cast_map(common::ObIAllocator &alloc,
   // add quote to numberic key if it not exists
   std::regex regex_quote(R"((\{|,)\s*(-?\d+(\.\d+)?(?:[eE][-+]?\d+)?)\s*:)");
   src_text = std::regex_replace(src_text, regex_quote, R"($1"$2":)");
-  // change null key in any case to NULL
+  // Quote the normalized NULL key for JSON parsers that require quoted object keys.
   std::regex regex_null(R"((\{|,)\s*\"?(n|N)(u|U)(l|L)(l|L)\s*\"?\s*:)");
-  src_text = std::regex_replace(src_text, regex_null, R"($1NULL:)");
+  src_text = std::regex_replace(src_text, regex_null, R"($1"NULL":)");
+  normalize_collection_nulls(src_text);
   // parse text to json node
-  const char *syntaxerr = NULL;
-  uint64_t err_offset = 0;
-  ObJsonNode *j_node = NULL;
-  uint32_t parse_flag = ObJsonParser::JSN_RELAXED_FLAG;
-  if (OB_FAIL(ObJsonParser::parse_json_text(&alloc, src_text.data(), src_text.length(), syntaxerr, &err_offset, j_node, parse_flag))) {
+  ObIJsonBase *j_node = NULL;
+  uint32_t parse_flag = ObJsonParser::JSN_DEFAULT_FLAG;
+  if (OB_FAIL(ObJsonBaseFactory::get_json_base(&alloc, src_text.data(), src_text.length(),
+      ObJsonInType::JSON_TEXT, j_node, parse_flag))) {
   } else if (j_node->json_type() != ObJsonNodeType::J_OBJECT) {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("invalid text not object type", K(ret), K(arr_text), K(j_node->json_type()));
   } else {
     // add json object node to map
-    ObJsonObjectArray *json_obj_array;
-    static_cast<ObJsonObject *>(j_node)->get_obj_array(json_obj_array);
     ObIArrayType *key_arr;
     ObIArrayType *value_arr;
     ObMapType *dst_map;
@@ -592,10 +611,8 @@ int ObArrayCastUtils::string_cast_map(common::ObIAllocator &alloc,
 
     if (OB_ISNULL(dst_map= dynamic_cast<ObMapType *>(dst))) {
       ret = OB_ERR_NULL_VALUE;
-      LOG_WARN("invalid dst type", K(ret));
     } else if (OB_ISNULL(key_basic_type)) {
       ret = OB_ERR_NULL_VALUE;
-      LOG_WARN("invalid dst key element type", K(ret));
     } else {
       key_arr = dst_map->get_key_array();
       value_arr = dst_map->get_value_array();
@@ -604,25 +621,27 @@ int ObArrayCastUtils::string_cast_map(common::ObIAllocator &alloc,
     // append NULL key
     if (OB_FAIL(ret)) {
     } else {
-      ObJsonNode *null_key_value = static_cast<ObJsonObject *>(j_node)->get_value("NULL");
-      if (OB_ISNULL(null_key_value)) {
+      ObIJsonBase *null_key_value = nullptr;
+      if (OB_FAIL(j_node->get_object_value(ObString("NULL"), null_key_value))) {
+        if (ret == OB_SEARCH_NOT_FOUND) { ret = OB_SUCCESS; }
+      } else if (OB_ISNULL(null_key_value)) {
         // do nothing
       } else if (is_sparse_vector) {
         ret = OB_ERR_NULL_VALUE;
-        LOG_WARN("sparse vector not support NULL key", K(ret));
       } else if (OB_FAIL(key_arr->push_null())) {
       } else if (OB_FAIL(add_json_node_to_array(alloc, *null_key_value, dst_value_elem_type, value_arr))) {
       }
     }
 
-    for (int i = 0; i < json_obj_array->size() && OB_SUCC(ret); i++) {
-      ObJsonObjectPair key_value = json_obj_array->at(i);
-      ObString key_str = key_value.get_key();
-      if (key_str.case_compare("NULL") == 0) {
+    for (uint64_t i = 0; i < j_node->element_count() && OB_SUCC(ret); i++) {
+      ObString key_str;
+      ObIJsonBase *value = nullptr;
+      if (OB_FAIL(j_node->get_key(i, key_str))) {
+      } else if (OB_FAIL(j_node->get_object_value(i, value))) {
+      } else if (key_str.case_compare("NULL") == 0) {
         // do nothing
-      } else if (is_sparse_vector && OB_FAIL(key_value.get_value()->json_type() == ObJsonNodeType::J_NULL)) {
+      } else if (is_sparse_vector && OB_FAIL(value->json_type() == ObJsonNodeType::J_NULL)) {
         ret = OB_ERR_NULL_VALUE;
-        LOG_WARN("sparse vector not support NULL value", K(ret));
       } else {
         // append key
         ObObj key_elem;
@@ -632,7 +651,7 @@ int ObArrayCastUtils::string_cast_map(common::ObIAllocator &alloc,
         }
         // append value
         if (OB_FAIL(ret)) {
-        } else if (OB_FAIL(add_json_node_to_array(alloc, *key_value.get_value(), dst_value_elem_type, value_arr))) {
+        } else if (OB_FAIL(add_json_node_to_array(alloc, *value, dst_value_elem_type, value_arr))) {
         }
       }
     } // end for
@@ -660,7 +679,6 @@ static int check_null_key_for_sparse_vector(const char*& ptr, const char* end, c
     if (null_check_ptr + ObArrayCastUtils::NULL_STR_LEN <= end &&
         is_null_const_string(null_check_ptr, end)) {
       ret = OB_ERR_NULL_VALUE;
-      LOG_WARN("sparse vector not support NULL key", K(ret), K(ptr - text_start));
     }
   }
   return ret;
@@ -678,7 +696,6 @@ static int check_null_value_for_sparse_vector(const char*& ptr, const char* end,
       const char *after_null = null_check_ptr + ObArrayCastUtils::NULL_STR_LEN;
       if (after_null >= end || *after_null == ',' || *after_null == '}' || is_whitespace(*after_null)) {
         ret = OB_ERR_NULL_VALUE;
-        LOG_WARN("sparse vector not support NULL value", K(ret), K(ptr - text_start));
       }
     }
   }
@@ -697,21 +714,18 @@ static int parse_uint32_key(const char*& ptr, const char* end, const char* text_
     ++ptr;
     if (ptr >= end) {
       ret = OB_INVALID_ARGUMENT;
-      LOG_WARN("unexpected end after quote", K(ret));
     }
   }
   if (OB_FAIL(ret)) {
   } else if (OB_FAIL(check_null_key_for_sparse_vector(ptr, end, text_start))) {
   } else if (*ptr == '-') {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("invalid key format, uint32 cannot be negative", K(ret), K(text_start));
     LOG_USER_ERROR(OB_INVALID_ARGUMENT, "sparse vector dimension, must be an unsigned integer");
   } else {
     const char *key_start = ptr;
     while (ptr < end && ((has_quote && *ptr != '"') || (!has_quote && *ptr != ':' && *ptr != ' ' && *ptr != '\t'))) {
       if (!('0' <= *ptr && *ptr <= '9')) {
         ret = OB_INVALID_ARGUMENT;
-        LOG_WARN("invalid key format, expect digit", K(ret), K(text_start));
         LOG_USER_ERROR(OB_INVALID_ARGUMENT, "sparse vector dimension, must be an unsigned integer");
         break;
       }
@@ -722,21 +736,16 @@ static int parse_uint32_key(const char*& ptr, const char* end, const char* text_
       int64_t key_len = ptr - key_start;
       if (key_len <= 0) {
         ret = OB_INVALID_ARGUMENT;
-        LOG_WARN("invalid key length", K(ret));
       } else {
-        fast_float::from_chars_result result = fast_float::from_chars(key_start, ptr, dim);
-        if (result.ec == std::errc::invalid_argument) {
+        size_t consumed = 0;
+        oceanbase::number_parser::Status status = oceanbase::number_parser::parse_u32(
+            rust::Slice<const uint8_t>(reinterpret_cast<const uint8_t *>(key_start), key_len), dim, consumed);
+        if (status == oceanbase::number_parser::Status::Invalid) {
           ret = OB_INVALID_ARGUMENT;
-          LOG_WARN("invalid key format, not a valid number", K(ret), K(text_start));
-        } else if (result.ec == std::errc::result_out_of_range) {
+        } else if (status == oceanbase::number_parser::Status::OutOfRange) {
           ret = OB_DATA_OUT_OF_RANGE;
-          LOG_WARN("key value out of range for uint32", K(ret), K(text_start));
-        } else if (result.ptr != ptr) {
+        } else if (consumed != static_cast<size_t>(key_len)) {
           ret = OB_INVALID_ARGUMENT;
-          LOG_WARN("key parsing did not consume all characters",
-              K(ret),
-              K(text_start),
-              K(key_len));
         }
       }
       if (OB_FAIL(ret)) {
@@ -758,7 +767,6 @@ static int parse_float_value(const char*& ptr, const char* end, const char* text
   
   if (ptr >= end) {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("unexpected end when parsing value", K(ret));
   } else if (OB_FAIL(check_null_value_for_sparse_vector(ptr, end, text_start))) {
   } else {
     const char *value_start = ptr;
@@ -770,7 +778,6 @@ static int parse_float_value(const char*& ptr, const char* end, const char* text
       if (*ptr == '.') {
         if (has_dot) {
           ret = OB_INVALID_ARGUMENT;
-          LOG_WARN("invalid float format, multiple dots", K(ret));
           LOG_USER_ERROR(OB_INVALID_ARGUMENT, "sparse vector value, must be a float");
           break;
         }
@@ -778,7 +785,6 @@ static int parse_float_value(const char*& ptr, const char* end, const char* text
       } else if (*ptr == 'e' || *ptr == 'E') {
         if (has_exp) {
           ret = OB_INVALID_ARGUMENT;
-          LOG_WARN("invalid float format, multiple exp", K(ret));
           LOG_USER_ERROR(OB_INVALID_ARGUMENT, "sparse vector value, must be a float");
           break;
         }
@@ -788,7 +794,6 @@ static int parse_float_value(const char*& ptr, const char* end, const char* text
         }
       } else if (*ptr != '+' && *ptr != '-' && (*ptr < '0' || *ptr > '9')) {
         ret = OB_INVALID_ARGUMENT;
-        LOG_WARN("invalid float character", K(ret), K(*ptr));
         LOG_USER_ERROR(OB_INVALID_ARGUMENT, "sparse vector value, must be a float");
         break;
       }
@@ -799,14 +804,12 @@ static int parse_float_value(const char*& ptr, const char* end, const char* text
       int64_t value_len = ptr - value_start;
       if (value_len <= 0) {
         ret = OB_INVALID_ARGUMENT;
-        LOG_WARN("invalid value length", K(ret));
       } else {
-        // Parse float value using fast_float
-        const char *value_end = value_start + value_len;
-        fast_float::from_chars_result result = fast_float::from_chars(value_start, value_end, value);
-        if (result.ec != std::errc()) {
+        size_t consumed = 0;
+        oceanbase::number_parser::Status status = oceanbase::number_parser::parse_f32(
+            rust::Slice<const uint8_t>(reinterpret_cast<const uint8_t *>(value_start), value_len), value, consumed);
+        if (status != oceanbase::number_parser::Status::Ok) {
           ret = OB_INVALID_ARGUMENT;
-          LOG_WARN("failed to parse float value", K(ret), K(ObString(value_len, value_start)));
         }
       }
     }
@@ -832,7 +835,6 @@ int ObArrayCastUtils::string_cast_sparse_vector_fast(
   if (OB_ISNULL(ptr) || arr_text.length() == 0) {
   } else if (OB_ISNULL(dst_map)) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("invalid dst type", K(ret));
   } else {
     ObIArrayType *key_arr = dst_map->get_key_array();
     ObIArrayType *value_arr = dst_map->get_value_array();
@@ -841,12 +843,10 @@ int ObArrayCastUtils::string_cast_sparse_vector_fast(
 
     if (OB_ISNULL(key_array) || OB_ISNULL(value_array)) {
       ret = OB_ERR_UNEXPECTED;
-      LOG_WARN("invalid key or value array type", K(ret));
     } else if (FALSE_IT(skip_whitespace(ptr, end))) {
     } else if (ptr >= end) {
     } else if (*ptr != '{') {  // Expect '{'
       ret = OB_INVALID_ARGUMENT;
-      LOG_WARN("invalid sparse vector format, expect '{'", K(ret), K(arr_text));
       LOG_USER_ERROR(OB_INVALID_ARGUMENT, "sparse vector, expect '{'");
     } else {
       ++ptr;
@@ -864,7 +864,6 @@ int ObArrayCastUtils::string_cast_sparse_vector_fast(
         skip_whitespace(ptr, end);
         if (ptr >= end) {
           ret = OB_INVALID_ARGUMENT;
-          LOG_WARN("unexpected end of string when parsing key", K(ret));
           break;
         }
         uint32_t dim = 0;
@@ -875,7 +874,6 @@ int ObArrayCastUtils::string_cast_sparse_vector_fast(
         skip_whitespace(ptr, end);
         if (ptr >= end || *ptr != ':') {
           ret = OB_INVALID_ARGUMENT;
-          LOG_WARN("invalid format, expect ':'", K(ret), K(arr_text));
           break;
         }
         ++ptr;
@@ -889,10 +887,8 @@ int ObArrayCastUtils::string_cast_sparse_vector_fast(
 
         // 4. Add to arrays
         if (OB_FAIL(key_array->push_back(dim))) {
-          LOG_WARN("failed to push back dim", K(ret), K(dim));
           break;
         } else if (OB_FAIL(value_array->push_back(value))) {
-          LOG_WARN("failed to push back value", K(ret), K(value));
           break;
         }
 
@@ -900,7 +896,6 @@ int ObArrayCastUtils::string_cast_sparse_vector_fast(
         skip_whitespace(ptr, end);
         if (ptr >= end) {
           ret = OB_INVALID_ARGUMENT;
-          LOG_WARN("unexpected end", K(ret));
           break;
         } else if (*ptr == '}') {
           ++ptr;
@@ -911,7 +906,6 @@ int ObArrayCastUtils::string_cast_sparse_vector_fast(
           skip_whitespace(ptr, end);
         } else {
           ret = OB_INVALID_ARGUMENT;
-          LOG_WARN("invalid format, expect ',' or '}'", K(ret), K(*ptr), K(ptr - arr_text.ptr()));
           break;
         }
       }
@@ -920,7 +914,6 @@ int ObArrayCastUtils::string_cast_sparse_vector_fast(
     if (OB_FAIL(ret)) {
     } else if (ptr < end) {
       ret = OB_INVALID_ARGUMENT;
-      LOG_WARN("unexpected trailing characters", K(ret), K(ptr - arr_text.ptr()));
     } else if (OB_FAIL(dst_map->init())) {
     } else if (ob_obj_type_class(static_cast<ObObjType>(key_arr->get_element_type())) != ObStringTC) {
       ObIArrayType *dst_distinct = NULL;
@@ -944,7 +937,6 @@ int ObArrayCastUtils::string_cast_array( ObString &arr_text, ObIArrayType *&dst,
 
   if (dst_elem_type->type_id_ != ObNestedType::OB_BASIC_TYPE) {
     ret = OB_NOT_SUPPORTED;
-    LOG_WARN("not support binary cast to nested array", K(dst_elem_type->type_id_), K(ret));
   } else {
     const ObCollectionBasicType *basic_type = dynamic_cast<const ObCollectionBasicType *>(dst_elem_type);
     ObObjType elem_type = basic_type->basic_meta_.get_obj_type();
@@ -952,7 +944,6 @@ int ObArrayCastUtils::string_cast_array( ObString &arr_text, ObIArrayType *&dst,
       case ObFloatType: {
         if ((len & 0x03) != 0) {
           ret = OB_NOT_SUPPORTED;
-          LOG_WARN("length not sopported", K(len), K(ret));
         } else {
           while (ptr < end && OB_SUCC(ret)) {
             const float *val_ptr = reinterpret_cast<const float *>(ptr);
@@ -967,7 +958,6 @@ int ObArrayCastUtils::string_cast_array( ObString &arr_text, ObIArrayType *&dst,
       }
       default: {
         ret = OB_NOT_SUPPORTED;
-        LOG_WARN("type not supported", K(elem_type), K(ret));
       }
     }
   }
@@ -1003,13 +993,11 @@ int ObArrayCastUtils::string_cast_vector(common::ObIAllocator &alloc, ObString &
         }
         default: {
           ret = OB_NOT_SUPPORTED;
-          LOG_WARN("type not supported", K(elem_type), K(ret));
         }
       }
       if (OB_SUCC(ret)) {
         if (len != dim_cnt * elem_size) {
           ret = OB_INVALID_ARGUMENT;
-          LOG_WARN("length not correct", K(ret), K(len));
         } else {
           ObVectorF32Data *dst_arr = static_cast<ObVectorF32Data *>(dst);
           float *data = static_cast<float *>(alloc.alloc(len));
@@ -1023,7 +1011,6 @@ int ObArrayCastUtils::string_cast_vector(common::ObIAllocator &alloc, ObString &
       if (ptr >= end) {
       } else if (!is_vector_start(*ptr)) {
         ret = OB_INVALID_ARGUMENT;
-        LOG_WARN("failed to parse array text, No begin char found", K(ret), K(arr_text), K(ptr - begin));
       } else {
         ++ptr;
         skip_whitespace(ptr, end);
@@ -1036,12 +1023,13 @@ int ObArrayCastUtils::string_cast_vector(common::ObIAllocator &alloc, ObString &
             ++ptr;
           }
 
-          fast_float::from_chars_result parse_ret = fast_float::from_chars(ptr, end, res);
-          if (OB_UNLIKELY(parse_ret.ec != std::errc())) {
+          size_t consumed = 0;
+          oceanbase::number_parser::Status parse_status = oceanbase::number_parser::parse_f64(
+              rust::Slice<const uint8_t>(reinterpret_cast<const uint8_t *>(ptr), end - ptr), res, consumed);
+          if (OB_UNLIKELY(parse_status != oceanbase::number_parser::Status::Ok)) {
             if (ptr < end && is_null_string_start(*ptr)) {
               if (!is_null_const_string(ptr, end)) {
                 ret = OB_INVALID_ARGUMENT;
-                LOG_WARN("failed to parse array", K(ret), K(arr_text), K(ptr - begin));
               } else {
                 ptr += NULL_STR_LEN;
                 if (OB_FAIL(dst->push_null())) {
@@ -1049,10 +1037,9 @@ int ObArrayCastUtils::string_cast_vector(common::ObIAllocator &alloc, ObString &
               }
             } else {
               ret = OB_INVALID_ARGUMENT;
-              LOG_WARN("failed to parse array", K(ret), K(arr_text), K(ptr - begin));
             }
           } else {
-            ptr = parse_ret.ptr;
+            ptr += consumed;
             if (is_neg_flag) {
               res *= -1;
             }
@@ -1083,11 +1070,9 @@ int ObArrayCastUtils::string_cast_vector(common::ObIAllocator &alloc, ObString &
             skip_whitespace(ptr, end);
             if (ptr < end && *ptr != 0) {
               ret = OB_INVALID_ARGUMENT;
-              LOG_WARN("failed to parse array", K(ret), K(arr_text), K(ptr - begin));
             }
           } else {
             ret = OB_INVALID_ARGUMENT;
-            LOG_WARN("failed to parse array", K(ret), K(arr_text), K(ptr - begin));
           }
         }
       }
@@ -1101,22 +1086,24 @@ int ObArrayCastUtils::string_cast(common::ObIAllocator &alloc, ObString &arr_tex
                                   ObIArrayType *&dst, const ObCollectionTypeBase *dst_elem_type)
 {
   int ret = OB_SUCCESS;
-  const char *syntaxerr = NULL;
-  uint64_t err_offset = 0;
-  ObJsonNode *j_node = NULL;
-  uint32_t parse_flag = ObJsonParser::JSN_RELAXED_FLAG;
+  if (arr_text.empty()) {
+    return OB_ERR_NULL_VALUE;
+  }
+  std::string src_text(arr_text.ptr(), arr_text.length());
+  normalize_collection_nulls(src_text);
+  ObIJsonBase *j_node = NULL;
+  uint32_t parse_flag = ObJsonParser::JSN_DEFAULT_FLAG;
   if (OB_FAIL(
-          ObJsonParser::parse_json_text(&alloc, arr_text.ptr(), arr_text.length(), syntaxerr, &err_offset, j_node, parse_flag))) {
+          ObJsonBaseFactory::get_json_base(&alloc, src_text.data(), src_text.length(), ObJsonInType::JSON_TEXT, j_node, parse_flag))) {
   } else if (j_node->json_type() != ObJsonNodeType::J_ARRAY) {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("invalid text. not json type", K(ret), K(arr_text), K(j_node->json_type()));
   } else if (j_node->element_count() == 0 && dst_elem_type->type_id_ != OB_BASIC_TYPE) {
     ret = OB_ERR_ARRAY_TYPE_MISMATCH;
-    LOG_WARN("array dimension dismatch", K(ret), K(dst_elem_type->type_id_));
   } else {
     for (int i = 0; i < j_node->element_count() && OB_SUCC(ret); i++) {
-      ObJsonArray *json_arr = static_cast<ObJsonArray *>(j_node);
-      if (OB_FAIL(add_json_node_to_array(alloc, *(*json_arr)[i], dst_elem_type, dst))) {
+      ObIJsonBase *element = nullptr;
+      if (OB_FAIL(j_node->get_array_element(i, element))) {
+      } else if (OB_FAIL(add_json_node_to_array(alloc, *element, dst_elem_type, dst))) {
       }
     }
   }
@@ -1132,7 +1119,6 @@ int ObArrayBinaryCast::cast(common::ObIAllocator &alloc, ObIArrayType *src, cons
   const ObCollectionBasicType *dst_type  = dynamic_cast<const ObCollectionBasicType *>(static_cast<const ObCollectionArrayType *>(dst_coll_type)->element_type_);
    if (OB_UNLIKELY(!src_type || !dst_type)) {
     ret = OB_ERR_ARRAY_TYPE_MISMATCH;
-    LOG_WARN("unexpected status: invalid argument", K(ret), KP(src_type), KP(dst_type));
   } else {
     ObLength elem_len_max = dst_type->basic_meta_.get_length();
     ObCollationType elem_cs_type = src_type->basic_meta_.get_collation_type();
@@ -1161,7 +1147,6 @@ int ObArrayNestedCast::cast(common::ObIAllocator &alloc, ObIArrayType *src, cons
   ObArrayNested *dst_arr = dynamic_cast<ObArrayNested *>(dst);
    if (OB_UNLIKELY(!src_type || !dst_type || !dst_arr)) {
     ret = OB_ERR_ARRAY_TYPE_MISMATCH;
-    LOG_WARN("unexpected status: invalid argument", K(ret), KP(src_type), KP(dst_type), KP(dst_arr));
   } else {
     ObIArrayType *src_elem = nullptr;
     ObIArrayType *dst_elem = nullptr;
@@ -1206,7 +1191,6 @@ int ObMapCast::cast(common::ObIAllocator &alloc, ObIArrayType *src, const ObColl
   if (dst_coll_type->is_sparse_vector_type()) {
     if (src_key->contain_null() || src_value->contain_null()) {
       ret = OB_ERR_NULL_VALUE;
-      LOG_WARN("sparse vector not support NULL key or value", K(ret));
     }
   }
 
@@ -1257,14 +1241,12 @@ int ObArrayTypeCastFactory::alloc(ObIAllocator &alloc, const ObCollectionTypeBas
     } else {
       // to do
       ret = OB_NOT_SUPPORTED;
-      LOG_WARN("not supported cast type", K(ret), K(arr_type->element_type_->type_id_));
     }
   } else if (dst_array_meta.type_id_ == ObNestedType::OB_MAP_TYPE
              || dst_array_meta.type_id_ == ObNestedType::OB_SPARSE_VECTOR_TYPE) {
     arr_cast = OB_NEWx(ObMapCast, &alloc);
   } else {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("invalid array type", K(ret), K(dst_array_meta.type_id_));
   }
   if (OB_SUCC(ret) && OB_ISNULL(arr_cast)) {
     ret = OB_ALLOCATE_MEMORY_FAILED;
@@ -1287,7 +1269,6 @@ int ObArrayCastUtils::set_array_obj_res(ObIArrayType *arr_obj, ObObjCastParams *
   } else if (OB_FAIL(text_result.get_reserved_buffer(res_buf, res_buf_len))) {
   } else if (res_buf_len < res_size) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("get invalid res buf len", K(ret), K(res_buf_len), K(res_size));
   } else if (OB_FAIL(arr_obj->get_raw_binary(res_buf, res_buf_len))) {
   } else if (OB_FAIL(text_result.lseek(res_size, 0))) {
   } else {

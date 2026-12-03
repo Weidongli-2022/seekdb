@@ -17,6 +17,7 @@
 #define USING_LOG_PREFIX SQL_ENG
 
 #include "sql/engine/expr/ob_expr_cot.h"
+#include "share/ob_math_compat.h"
 
 namespace oceanbase
 {
@@ -52,16 +53,14 @@ int ObExprCot::calc_cot_expr(const ObExpr &expr, ObEvalCtx &ctx,
     res_datum.set_null();
   } else if (ObDoubleType == expr.args_[0]->datum_meta_.type_) {
     const double arg = radian->get_double();
-    double tan_out = tan(arg);
+    double tan_out = math_compat::tan(arg);
     // Check if tan(arg) is approaching 0, when it is too small, consider it as 0
     if (0.0 == tan_out) {
       ret = OB_DOUBLE_OVERFLOW;
-      LOG_WARN("tan(x) is zero", K(ret));
     } else {
       double res = 1.0/tan_out;
       if (!std::isfinite(res)) {
         ret = OB_DOUBLE_OVERFLOW;
-        LOG_WARN("tan(x) is zero", K(ret));
       } else {
         res_datum.set_double(res);
       }

@@ -16,6 +16,7 @@
 
 #define USING_LOG_PREFIX  SQL_ENG
 #include "sql/engine/cmd/ob_get_diagnostics_executor.h"
+#include <inttypes.h>
 #include "query/session/ob_inner_sql_connection_access.h"
 #include "sql/session/ob_inner_sql_connection.h"
 #include "share/ob_lob_access_utils.h"
@@ -128,11 +129,9 @@ int ObGetDiagnosticsExecutor::assign_condition_val(ObExecContext &ctx, ObGetDiag
       const ObSysFunRawExpr *func_expr = static_cast<const ObSysFunRawExpr*>(var_expr);
       if (OB_ISNULL(func_expr->get_param_expr(0))) {
         ret = OB_ERR_UNEXPECTED;
-        LOG_WARN("sys var is NULL", K(*func_expr), K(ret));
       } else if (OB_UNLIKELY(!func_expr->get_param_expr(0)->is_const_raw_expr()
         || !static_cast<const ObConstRawExpr*>(func_expr->get_param_expr(0))->get_value().is_varchar())) {
         ret = OB_ERR_UNEXPECTED;
-        LOG_WARN("invalid sys var", K(*func_expr->get_param_expr(0)), K(ret));
       } else {
         var = static_cast<const ObConstRawExpr*>(func_expr->get_param_expr(0))->get_value().get_varchar();
       }
@@ -170,7 +169,6 @@ int ObGetDiagnosticsExecutor::assign_condition_val(ObExecContext &ctx, ObGetDiag
             break;
           default:
             ret = OB_ERR_UNEXPECTED;
-            LOG_WARN("unexpected type", K(ret), K(info_type));
             break;
         }
       }
@@ -208,7 +206,7 @@ int ObGetDiagnosticsExecutor::assign_condition_val(ObExecContext &ctx, ObGetDiag
               case MYSQL_ERRNO_TYPE:
                 {
                   int64_t errnum = ob_errpkt_errno(err_ret);
-                  sprintf(str, "%ld", errnum);
+                  sprintf(str, "%" PRId64, errnum);
                   SET_OBJ_VAR(expect_type, errnum, ObString(str), has_lob_header);
                 }
                 break;
@@ -244,7 +242,6 @@ int ObGetDiagnosticsExecutor::assign_condition_val(ObExecContext &ctx, ObGetDiag
                 break;
               default:
                 ret = OB_NOT_SUPPORTED;
-                LOG_WARN("not support diag info type", K(ret), K(info_type));
                 LOG_USER_ERROR(OB_NOT_SUPPORTED, "diag info type");
                 break;
             }
@@ -256,11 +253,9 @@ int ObGetDiagnosticsExecutor::assign_condition_val(ObExecContext &ctx, ObGetDiag
         }
       } else {
         ret = OB_ERR_UNEXPECTED;
-        LOG_WARN("unexpected expr type", K(ret));
       }
     } else {
       ret = OB_ERR_UNEXPECTED;
-      LOG_WARN("unexpected expr type", K(ret));
     }
   }
   return ret;
@@ -317,17 +312,14 @@ int ObGetDiagnosticsExecutor::get_condition_num(ObExecContext &ctx, ObGetDiagnos
           }
         } else {
           ret = OB_ERR_UNEXPECTED;
-          LOG_WARN("condition argument is invalid", K(ret));
         }
       } else if (T_OP_GET_USER_VAR == cond_argument->get_expr_type()) {
         const ObSysFunRawExpr *func_expr = static_cast<const ObSysFunRawExpr*>(cond_argument);
         if (OB_ISNULL(func_expr->get_param_expr(0))) {
           ret = OB_ERR_UNEXPECTED;
-          LOG_WARN("sys var is NULL", K(*func_expr), K(ret));
         } else if (OB_UNLIKELY(!func_expr->get_param_expr(0)->is_const_raw_expr()
           || !static_cast<const ObConstRawExpr*>(func_expr->get_param_expr(0))->get_value().is_varchar())) {
           ret = OB_ERR_UNEXPECTED;
-          LOG_WARN("invalid sys var", K(*func_expr->get_param_expr(0)), K(ret));
         } else {
           const ObString var_name = static_cast<const ObConstRawExpr*>(func_expr->get_param_expr(0))->get_value().get_varchar();
           ObObj value;
@@ -354,7 +346,7 @@ int ObGetDiagnosticsExecutor::get_condition_num(ObExecContext &ctx, ObGetDiagnos
 
   return ret;
 }
- 
+
 int ObGetDiagnosticsExecutor::execute(ObExecContext &ctx, ObGetDiagnosticsStmt &stmt) {
   int ret = OB_SUCCESS;
   int tmp_ret = OB_SUCCESS;
@@ -362,12 +354,11 @@ int ObGetDiagnosticsExecutor::execute(ObExecContext &ctx, ObGetDiagnosticsStmt &
   ObPhysicalPlanCtx *plan_ctx = ctx.get_physical_plan_ctx();
   sqlclient::ObISQLConnection *conn = NULL;
   sqlclient::ObISQLConnectionGuard conn_guard;
-   
+
   int64_t warning_count = 0;
   ObSqlString query_virtual;
   if (OB_ISNULL(session_info)) {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("invalid args", K(ret), KP(session_info));
   }
   if (OB_FAIL(ret)) {
   } else if (OB_FAIL(
@@ -376,8 +367,7 @@ int ObGetDiagnosticsExecutor::execute(ObExecContext &ctx, ObGetDiagnosticsStmt &
                          session_info, conn_guard))) {
   } else if (OB_ISNULL(conn = conn_guard.get_ptr())) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("inner SQL connection is null", K(ret));
-  } else if (OB_FAIL(query_virtual.assign_fmt("select count(*) from %s.%s", 
+  } else if (OB_FAIL(query_virtual.assign_fmt("select count(*) from %s.%s",
                       OB_SYS_DATABASE_NAME, OB_ALL_VIRTUAL_WARNING_TNAME))) {
   } else {
     SMART_VAR(ObISQLClient::ReadResult, res) {
@@ -385,7 +375,6 @@ int ObGetDiagnosticsExecutor::execute(ObExecContext &ctx, ObGetDiagnosticsStmt &
       if (OB_FAIL(conn->execute_read(query_virtual.ptr(), res))) {
       } else if (OB_ISNULL(result = res.get_result())) {
         ret = OB_ERR_UNEXPECTED;
-        LOG_WARN("failed to get result", K(ret));
       } else if (OB_SUCC(result->next())) {
         EXTRACT_INT_FIELD_MYSQL(*result, "count(*)", warning_count, int64_t);
       }
@@ -416,7 +405,7 @@ int ObGetDiagnosticsExecutor::execute(ObExecContext &ctx, ObGetDiagnosticsStmt &
       ObString err_msg, err_msg_c, sqlstate, sqlstate_c;
       ObSqlString query_virtual;
       if (OB_FAIL(query_virtual.assign_fmt(
-        "select message, ori_code, sql_state from %s.%s limit %ld, 1", 
+        "select message, ori_code, sql_state from %s.%s limit %" PRId64 ", 1",
         OB_SYS_DATABASE_NAME, OB_ALL_VIRTUAL_WARNING_TNAME, restored_arg - 1))) {
       } else {
         SMART_VAR(ObISQLClient::ReadResult, res) {
@@ -424,7 +413,6 @@ int ObGetDiagnosticsExecutor::execute(ObExecContext &ctx, ObGetDiagnosticsStmt &
           if (OB_FAIL(conn->execute_read(query_virtual.ptr(), res))) {
           } else if (OB_ISNULL(result = res.get_result())) {
             ret = OB_ERR_UNEXPECTED;
-            LOG_WARN("failed to get result", K(ret));
           } else if (OB_SUCC(result->next())) {
             EXTRACT_VARCHAR_FIELD_MYSQL(*result, "message", err_msg);
             EXTRACT_INT_FIELD_MYSQL(*result, "ori_code", err_ret, int);
@@ -502,20 +490,18 @@ int ObGetDiagnosticsExecutor::execute(ObExecContext &ctx, ObGetDiagnosticsStmt &
         const ObSysFunRawExpr *func_expr = static_cast<const ObSysFunRawExpr*>(var_expr);
         if (OB_ISNULL(func_expr->get_param_expr(0))) {
           ret = OB_ERR_UNEXPECTED;
-          LOG_WARN("sys var is NULL", K(*func_expr), K(ret));
         } else if (OB_UNLIKELY(!func_expr->get_param_expr(0)->is_const_raw_expr()
           || !static_cast<const ObConstRawExpr*>(func_expr->get_param_expr(0))->get_value().is_varchar())) {
           ret = OB_ERR_UNEXPECTED;
-          LOG_WARN("invalid sys var", K(*func_expr->get_param_expr(0)), K(ret));
         } else {
           var = static_cast<const ObConstRawExpr*>(func_expr->get_param_expr(0))->get_value().get_varchar();
         }
         if (OB_FAIL(ret)) {
         } else if (val == "NUMBER") {
-          if (OB_FAIL(set_sql.assign_fmt("set %s%s=%ld;", "@", var.ptr(), number))) {
+          if (OB_FAIL(set_sql.assign_fmt("set %s%s=%" PRId64 ";", "@", var.ptr(), number))) {
           }
         } else if (val == "ROW_COUNT") {
-          if (OB_FAIL(set_sql.assign_fmt("set %s%s=%ld;", "@", var.ptr(), old_affected_rows))) {
+          if (OB_FAIL(set_sql.assign_fmt("set %s%s=%" PRId64 ";", "@", var.ptr(), old_affected_rows))) {
           }
         }
         if (OB_SUCC(ret)) {
@@ -546,14 +532,13 @@ int ObGetDiagnosticsExecutor::execute(ObExecContext &ctx, ObGetDiagnosticsStmt &
               ObObjType expect_type = pl_data_type.get_data_type()->get_obj_type();
               bool has_lob_header = pl_data_type.get_data_type()->get_meta_type().has_lob_header();
               if (val == "NUMBER") {
-                sprintf(str, "%ld", number);
+                sprintf(str, "%" PRId64, number);
                 SET_OBJ_VAR(expect_type, number, ObString(str), has_lob_header);
               } else if (val == "ROW_COUNT") {
-                sprintf(str, "%ld", old_affected_rows);
+                sprintf(str, "%" PRId64, old_affected_rows);
                 SET_OBJ_VAR(expect_type, old_affected_rows, ObString(str), has_lob_header);
               } else {
                 ret = OB_ERR_UNEXPECTED;
-                LOG_WARN("unexpected", K(val), K(ret));
               }
             }
           }
@@ -563,11 +548,9 @@ int ObGetDiagnosticsExecutor::execute(ObExecContext &ctx, ObGetDiagnosticsStmt &
           }
         } else {
           ret = OB_ERR_UNEXPECTED;
-          LOG_WARN("unexpected expr type", K(ret));
         }
       } else {
         ret = OB_ERR_UNEXPECTED;
-        LOG_WARN("unexpected expr type", K(ret));
       }
     }
   }

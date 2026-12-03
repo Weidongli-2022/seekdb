@@ -16,6 +16,7 @@
 
 #define USING_LOG_PREFIX SQL_ENG
 #include "ob_expr_log10.h"
+#include "share/ob_math_compat.h"
 
 using namespace oceanbase::common;
 using namespace oceanbase::sql;
@@ -63,7 +64,7 @@ int calc_log10_expr(const ObExpr &expr, ObEvalCtx &ctx,
       LOG_USER_WARN(OB_EER_INVALID_ARGUMENT_FOR_LOGARITHM);
       res_datum.set_null();
     } else {
-      res_datum.set_double(std::log10(val));
+      res_datum.set_double(math_compat::log10(val));
     }
   }
   return ret;
@@ -78,7 +79,6 @@ int ObExprLog10::cg_expr(ObExprCGCtx &expr_cg_ctx, const ObRawExpr &raw_expr,
   if (OB_UNLIKELY(1 != rt_expr.arg_cnt_) ||
       (ObDoubleType != rt_expr.args_[0]->datum_meta_.type_)) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("invalid arg_cnt_ or arg res type is invalid", K(ret), K(rt_expr));
   } else {
     rt_expr.eval_func_ = calc_log10_expr;
   }

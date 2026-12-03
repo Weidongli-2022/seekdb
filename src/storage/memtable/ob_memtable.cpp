@@ -17,6 +17,7 @@
 #define USING_LOG_PREFIX STORAGE
 
 #include "ob_memtable.h"
+#include <inttypes.h>
 #include "query/optimizer/stat/ob_optimizer_stat_service.h"
 #include "share/rc/ob_server_runtime.h"
 #include "storage/memtable/ob_lock_wait_mgr.h"
@@ -1896,7 +1897,7 @@ int ObMemtable::dump2text(const char *fname)
   if (OB_ISNULL(fname)) {
     ret = OB_INVALID_ARGUMENT;
     TRANS_LOG(WARN, "fanme is NULL");
-  } else if (snprintf(real_fname, sizeof(real_fname), "%s.%ld", fname,
+  } else if (snprintf(real_fname, sizeof(real_fname), "%s.%" PRId64, fname,
                       ::oceanbase::common::ObTimeUtility::current_time()) >= (int64_t)sizeof(real_fname)) {
     ret = OB_INVALID_ARGUMENT;
     TRANS_LOG(WARN, "fname too long", K(fname));
@@ -1909,7 +1910,7 @@ int ObMemtable::dump2text(const char *fname)
     if (OB_FAIL(helper.convert(key_, key_ptr))) {
     } else {
       fprintf(fd, "memtable: key=%s\n", key_ptr);
-      fprintf(fd, "btree_item_count=%ld, btree_alloc_size=%ld\n",
+      fprintf(fd, "btree_item_count=%" PRId64 ", btree_alloc_size=%" PRId64 "\n",
               get_btree_item_count(), get_btree_alloc_memory());
       query_engine_.dump2text(fd);
     }
@@ -2051,7 +2052,6 @@ int ObMemtable::multi_set_(
     if (OB_SUCCESS != ret
         && (OB_ERR_PRIMARY_KEY_DUPLICATE != ret
             || !rows_info.need_find_all_duplicate_key())) {
-      LOG_WARN("the error code is unexpected", K(ret), K(rows_info));
       ret = OB_ERR_UNEXPECTED;
     }
   } else if (OB_FAIL(check_rows_locked_on_frozen_stores_(param,
@@ -2494,7 +2494,6 @@ int ObMemtable::batch_mvcc_write_(const storage::ObTableIterParam &param,
                                 row_writer,          /*stack allocated memory pool*/
                                 old_row_data,        /*heap allocated old row*/
                                 mtd))) {             /*stack allocated new row*/
-      TRANS_LOG(WARN, "build row data failed", K(ret), K(i), K(row_count));
     } else if (FALSE_IT(tx_node_args[i].set(ctx.mvcc_acc_ctx_.tx_id_,  /*trans id*/
                                             &mtd,                      /*memtable_data*/
                                             old_row_data,              /*heap allocated old row*/

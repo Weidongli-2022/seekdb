@@ -17,6 +17,7 @@
 #define USING_LOG_PREFIX SQL_ENG
 
 #include "sql/engine/cmd/ob_merge_table_executor.h"
+#include <inttypes.h>
 #include "sql/resolver/cmd/ob_merge_table_stmt.h"
 #include "sql/engine/ob_exec_context.h"
 #include "sql/engine/ob_physical_plan_ctx.h"
@@ -43,17 +44,14 @@ int ObMergeTableExecutor::execute(ObExecContext &ctx, ObMergeTableStmt &stmt)
 
   if (OB_ISNULL(session)) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("session is null", K(ret));
   } else if (OB_ISNULL(ctx.get_sql_proxy())) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("sql proxy is null", K(ret));
   } else if (OB_FAIL(
                  query::ObInnerSQLConnectionAccess::
                      create_spi_connection_with_external_session(
                          session, conn_guard))) {
   } else if (OB_ISNULL(conn = conn_guard.get_ptr())) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("inner sql connection is null", K(ret));
   } else {
   }
 
@@ -75,7 +73,6 @@ int ObMergeTableExecutor::execute(ObExecContext &ctx, ObMergeTableStmt &stmt)
         common::sqlclient::ObMySQLResult *result = res.get_result();
         if (OB_ISNULL(result)) {
           ret = OB_ERR_UNEXPECTED;
-          LOG_WARN("result is null", K(ret));
         } else if (OB_FAIL(result->next())) {
         } else if (OB_FAIL(result->get_int("conflict_cnt", conflict_cnt))) {
         }
@@ -85,11 +82,10 @@ int ObMergeTableExecutor::execute(ObExecContext &ctx, ObMergeTableStmt &stmt)
     if (OB_SUCC(ret) && conflict_cnt > 0) {
       char err_msg[256] = "";
       snprintf(err_msg, sizeof(err_msg),
-          "MERGE TABLE: %ld conflict(s) detected. "
+          "MERGE TABLE: %" PRId64 " conflict(s) detected. "
           "Use THEIRS or OURS strategy to resolve. FAIL strategy is",
           conflict_cnt);
       ret = OB_OP_NOT_ALLOW;
-      LOG_WARN("merge conflict detected", K(ret), K(conflict_cnt));
       LOG_USER_ERROR(OB_OP_NOT_ALLOW, err_msg);
     }
   }

@@ -116,6 +116,12 @@ int ObExprJsonType::calc_result_type1(ObExprResType &type,
   type.set_collation_type(CS_TYPE_UTF8MB4_BIN);
   type.set_collation_level(CS_LEVEL_IMPLICIT);
 
+  ObLength max_length = 0;
+  for (const char *type_name : json_type_string_map) {
+    max_length = MAX(max_length, static_cast<ObLength>(strlen(type_name)));
+  }
+  type.set_length(max_length);
+
   if (OB_FAIL(ObJsonExprHelper::is_valid_for_json(type1, 1, N_JSON_TYPE))) {
   }
   
@@ -142,22 +148,21 @@ int ObExprJsonType::calc(ObEvalCtx &ctx, const ObDatum &data, ObDatumMeta meta, 
       case ObLongTextType: {
         common::ObString j_str = data.get_string(); // json text or json binary
         ObJsonInType j_in_type = ObJsonExprHelper::get_json_internal_type(type);
-        ObIJsonBase *j_base = NULL;
+        JsonMetadata metadata;
         if (OB_FAIL(ObJsonExprHelper::ensure_collation(type, cs_type))) {
         } else if (j_str.length() == 0) {
           ret = OB_ERR_INVALID_JSON_TEXT;
           LOG_USER_ERROR(OB_ERR_INVALID_JSON_TEXT);
         } else if (OB_FAIL(ObTextStringHelper::read_real_string_data(ctx.exec_ctx_, *allocator, data, meta, has_lob_header, j_str))) {
-        } else if (OB_FAIL(ObJsonBaseFactory::get_json_base(allocator, j_str, j_in_type,
-                                                            j_in_type, j_base, 0,
-                                                            ObJsonExprHelper::get_json_max_depth_config()))) {
-          LOG_WARN("fail to get json base", K(ret), K(type), K(j_str), K(j_in_type));
+        } else if (OB_FAIL(ObJsonExprHelper::get_json_metadata(
+                       j_str, j_in_type, false,
+                       ObJsonExprHelper::get_json_max_depth_config(), metadata))) {
           if (ret == OB_ERR_INVALID_JSON_TEXT_IN_PARAM) {
             ret = OB_ERR_INVALID_JSON_TEXT;
             LOG_USER_ERROR(OB_ERR_INVALID_JSON_TEXT);
           }
         } else {
-          ObJsonNodeType j_type = j_base->json_type();
+          ObJsonNodeType j_type = metadata.type_;
           if (j_type == ObJsonNodeType::J_MYSQL_DATE){
             j_type = ObJsonNodeType::J_DATE;
           } else if (j_type == ObJsonNodeType::J_MYSQL_DATETIME){
@@ -165,7 +170,7 @@ int ObExprJsonType::calc(ObEvalCtx &ctx, const ObDatum &data, ObDatumMeta meta, 
           }
           type_idx = static_cast<uint32_t>(j_type);
           if (j_type == ObJsonNodeType::J_OPAQUE) {
-            type_idx = opaque_index(j_base->field_type());
+            type_idx = opaque_index(metadata.field_type_);
           }
         }
         break;
@@ -178,7 +183,6 @@ int ObExprJsonType::calc(ObEvalCtx &ctx, const ObDatum &data, ObDatumMeta meta, 
       
       default: {
         ret = OB_ERR_INVALID_JSON_TEXT;
-        LOG_WARN("Incorrect type for function json_type", K(ret), K(type));
         break;
       }
     }
@@ -210,7 +214,6 @@ int ObExprJsonType::eval_json_type(const ObExpr &expr, ObEvalCtx &ctx, ObDatum &
       char *buf = expr.get_str_res_mem(ctx, j_type_str_len + 1);
       if (OB_ISNULL(buf)) {
         ret = OB_ALLOCATE_MEMORY_FAILED;
-        LOG_WARN("fail to alloc memory for result buf", K(ret), K(j_type_str), K(j_type_str_len));
       } else {
         MEMMOVE(buf, j_type_str, j_type_str_len);
         res.set_string(buf, j_type_str_len);

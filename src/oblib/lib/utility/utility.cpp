@@ -17,7 +17,14 @@
 #define USING_LOG_PREFIX LIB
 
 #include "utility.h"
+#include <inttypes.h>
+#include "lib/utility/ob_printf.h"
+#include "lib/alloc/alloc_func.h"
 #include "dirent.h"
+#ifndef __EMSCRIPTEN__
+#include "rust/crypto.h"
+#include <limits>
+#endif
 #if defined(__APPLE__)
 #include <sys/sysctl.h>
 #elif defined(__ANDROID__)
@@ -462,10 +469,10 @@ void hex_dump(const void *data, const int32_t size,
     if (n % 16 == 0) {
       /* line completed */
       if (char_type)
-        _OB_NUM_LEVEL_LOG(log_level, OB_SUCCESS, "[%ld] [%4.4s]   %-50.50s  %s\n",
+        _OB_NUM_LEVEL_LOG(log_level, OB_SUCCESS, "[%" PRId64 "] [%4.4s]   %-50.50s  %s\n",
                           pthread_self(), addrstr, hexstr, charstr);
       else
-        _OB_NUM_LEVEL_LOG(log_level, OB_SUCCESS, "[%ld] [%4.4s]   %-50.50s\n",
+        _OB_NUM_LEVEL_LOG(log_level, OB_SUCCESS, "[%" PRId64 "] [%4.4s]   %-50.50s\n",
                           pthread_self(), addrstr, hexstr);
       hexstr[0] = 0;
       charstr[0] = 0;
@@ -480,10 +487,10 @@ void hex_dump(const void *data, const int32_t size,
   if (strlen(hexstr) > 0) {
     /* print rest of buffer if not empty */
     if (char_type)
-      _OB_NUM_LEVEL_LOG(log_level, OB_SUCCESS, "[%ld] [%4.4s]   %-50.50s  %s\n",
+      _OB_NUM_LEVEL_LOG(log_level, OB_SUCCESS, "[%" PRId64 "] [%4.4s]   %-50.50s  %s\n",
                         pthread_self(), addrstr, hexstr, charstr);
     else
-      _OB_NUM_LEVEL_LOG(log_level, OB_SUCCESS, "[%ld] [%4.4s]   %-50.50s\n",
+      _OB_NUM_LEVEL_LOG(log_level, OB_SUCCESS, "[%" PRId64 "] [%4.4s]   %-50.50s\n",
                         pthread_self(), addrstr, hexstr);
   }
 }
@@ -763,7 +770,7 @@ const char *time2str(const int64_t time_us, char *buf, const int64_t buf_len, co
       if (pos > 0) {
         // 25 = 1(.) + 6(cur_second_time_u) + 1(' ') + 16(time_us) + 1('\0')
         if (pos <= buf_len - 25) {
-          IGNORE_RETURN snprintf(buf + pos, buf_len - pos, ".%ld %ld", cur_second_time_us, time_us);
+          IGNORE_RETURN snprintf(buf + pos, buf_len - pos, ".%" PRId64 " %" PRId64, cur_second_time_us, time_us);
         }
       } else {
         buf[0] = '\0';
@@ -792,7 +799,7 @@ int mem_chunk_serialize(char *buf, int64_t len, int64_t &pos, const char *data, 
   if (NULL == buf || len <= 0 || pos < 0 || pos > len || NULL == data || 0 > data_len) {
     err = OB_INVALID_ARGUMENT;
   } else if (OB_SUCCESS != (err = serialization::encode_i64(buf, len, tmp_pos, data_len))) {
-    _OB_LOG_RET(ERROR, err, "encode_i64(buf=%p, len=%ld, pos=%ld, i=%ld)=>%d", buf, len, tmp_pos, data_len,
+    _OB_LOG_RET(ERROR, err, "encode_i64(buf=%p, len=%" PRId64 ", pos=%" PRId64 ", i=%" PRId64 ")=>%d", buf, len, tmp_pos, data_len,
             err);
   } else if (tmp_pos + data_len > len) {
     err = OB_SERIALIZE_ERROR;
@@ -812,7 +819,7 @@ int mem_chunk_deserialize(const char *buf, int64_t len, int64_t &pos, char *data
   if (NULL == buf || len <= 0 || pos < 0 || pos > len || NULL == data || data_len < 0) {
     err = OB_INVALID_ARGUMENT;
   } else if (OB_SUCCESS != (err = serialization::decode_i64(buf, len, tmp_pos, &real_len))) {
-    _OB_LOG_RET(ERROR, err, "decode_i64(buf=%p, len=%ld, pos=%ld, i=%ld)=>%d", buf, len, tmp_pos, real_len,
+    _OB_LOG_RET(ERROR, err, "decode_i64(buf=%p, len=%" PRId64 ", pos=%" PRId64 ", i=%" PRId64 ")=>%d", buf, len, tmp_pos, real_len,
             err);
   } else if (real_len > data_len || tmp_pos + real_len > len) {
     err = OB_DESERIALIZE_ERROR;
@@ -872,7 +879,7 @@ int replace_str(char *src_str, const int64_t src_str_buf_size,
 
   if (NULL == src_str || src_str_buf_size <= 0
       || NULL == match_str || NULL == replace_str) {
-    _OB_LOG(WARN, "invalid param, src_str=%p, src_str_buf_size=%ld, "
+    _OB_LOG(WARN, "invalid param, src_str=%p, src_str_buf_size=%" PRId64 ", "
             "match_str=%p, replace_str=%p",
             src_str, src_str_buf_size, match_str, replace_str);
     ret = OB_ERROR;
@@ -884,8 +891,8 @@ int replace_str(char *src_str, const int64_t src_str_buf_size,
           + strlen(find_pos + match_str_len);
       if (str_len >= OB_MAX_REPLACE_STR_LENGTH
           || str_len >= src_str_buf_size) {
-        _OB_LOG(WARN, "str after replace is too large, new_size=%ld, "
-                "new_buf_size=%ld, src_str_buf_size=%ld",
+        _OB_LOG(WARN, "str after replace is too large, new_size=%" PRId64 ", "
+                "new_buf_size=%" PRId64 ", src_str_buf_size=%" PRId64 "",
                 str_len, OB_MAX_REPLACE_STR_LENGTH, src_str_buf_size);
         ret = OB_ERROR;
         break;
@@ -1458,7 +1465,6 @@ int sql_append_hex_escape_str(const ObString &str, ObSqlString &sql)
       buf[pos++] = HEXSTR[c & 0xF];   // lower 4 bits
       if (pos >= LOCAL_BUF_LEN - 2) { // leave space for ' and \0
         if (OB_FAIL(sql.append(buf, pos))) {
-          LOG_WARN("append string failed", K(ret));
           break;
         }
         pos = 0;
@@ -1651,7 +1657,7 @@ int ob_alloc_printf(ObString &result, ObIAllocator &alloc, const char* fmt, va_l
   int ret = OB_SUCCESS;
   va_list ap2;
   va_copy(ap2, ap);
-  int64_t n = vsnprintf(NULL, 0, fmt, ap);
+  int64_t n = ob_vsnprintf(NULL, 0, fmt, ap);
   if (n < 0) {
     LOG_ERROR("vsnprintf failed", K(n), K(errno));
     ret = OB_ERR_SYS;
@@ -1661,7 +1667,7 @@ int ob_alloc_printf(ObString &result, ObIAllocator &alloc, const char* fmt, va_l
       ret = OB_ALLOCATE_MEMORY_FAILED;
       LOG_ERROR("no memory");
     } else {
-      int64_t n2 = vsnprintf(buf, n+1, fmt, ap2);
+      int64_t n2 = ob_vsnprintf(buf, n+1, fmt, ap2);
       if (n2 < 0) {
         LOG_ERROR("vsnprintf failed", K(n), K(errno));
         ret = OB_ERR_SYS;
@@ -1702,7 +1708,7 @@ int64_t ObTimeGuard::to_string(char *buf, const int64_t buf_len) const
   } else {
     int64_t i = 0;
 
-    ret = databuff_printf(buf, buf_len, pos, "time guard '%s' cost too much time, used=%ld%s",
+    ret = databuff_printf(buf, buf_len, pos, "time guard '%s' cost too much time, used=%" PRId64 "%s",
         owner_, common::ObTimeUtility::fast_current_time() - start_ts_,
         click_count_ > 0 ? ", time_dist: " : "");
 
@@ -2027,7 +2033,6 @@ int long_to_str10(int64_t val,char *dst, const int64_t buf_len, const bool is_si
   if (OB_ISNULL(dst)
       || buf_len < 2) {//at least one char and '\0'
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("Input invalid", KP(dst), K(buf_len), K(ret));
   } else {
     char buffer[65];
     uint64_t uval = (uint64_t) val;
@@ -2154,6 +2159,10 @@ int ob_atoull(const char *str, uint64_t &res)
 
 struct tm *ob_localtime(const time_t *unix_sec, struct tm *result)
 {
+#ifdef __EMSCRIPTEN__
+  // Use the host timezone through musl/Emscripten, including DST transitions.
+  return unix_sec != nullptr && result != nullptr ? localtime_r(unix_sec, result) : nullptr;
+#else
   static const int HOURS_IN_DAY = 24;
   static const int MINUTES_IN_HOUR = 60;
   static const int DAYS_FROM_UNIX_TIME = 2472632;
@@ -2188,6 +2197,7 @@ struct tm *ob_localtime(const time_t *unix_sec, struct tm *result)
     result->tm_year = tmp_b * 100 + tmp_d - 6700 + (tmp_m / 10);
   }
   return result;
+#endif
 }
 
 
@@ -2220,7 +2230,7 @@ int is_dir_empty(const char *dirname, bool &is_empty)
     ret = OB_INVALID_ARGUMENT;
   } else {
     is_empty = true;
-    DIR *dir = opendir(dirname);
+    common::ObPlatformDir *dir = common::ob_opendir_utf8(dirname);
     if (NULL == dir) {
       if (ENOENT == errno) {
         is_empty = true;
@@ -2229,33 +2239,21 @@ int is_dir_empty(const char *dirname, bool &is_empty)
         LIB_LOG(ERROR, "opendir failed", K(ret), K(errno), KP(dirname));
       }
     } else {
-      while (OB_SUCC(ret)) {
-        struct dirent entry;
-        struct dirent *pentry = &entry;
-        memset(&entry, 0, sizeof(struct dirent));
-        if (0 != readdir_r(dir, pentry, &pentry)) {
-          ret = OB_IO_ERROR;
-          LIB_LOG(WARN, "readdir_r failed", K(ret), K(errno), KP(dirname));
-        } else if (NULL == pentry) {
-          ret = OB_ITER_END;
-        } else if (strcmp(".", pentry->d_name) == 0
-            || strcmp("..", pentry->d_name) == 0) {
-          continue;
-        } else {
+      common::ObPlatformDirEntry entry;
+      int read_ret = 0;
+      while (OB_SUCC(ret) && true == is_empty
+             && 1 == (read_ret = common::ob_readdir_entry_utf8(dir, entry))) {
+        if (0 != strcmp(".", entry.name) && 0 != strcmp("..", entry.name)) {
           is_empty = false;
-          break;
         }
       }
-
-      if (OB_ITER_END == ret) {
-        ret = OB_SUCCESS;
+      if (OB_SUCC(ret) && read_ret < 0) {
+        ret = OB_IO_ERROR;
+        LIB_LOG(WARN, "readdir failed", K(ret), K(errno), KP(dirname));
       }
-
-      if (0 != closedir(dir)) {
+      if (0 != common::ob_closedir_utf8(dir)) {
         ret = OB_IO_ERROR;
         LIB_LOG(ERROR, "closedir failed", K(ret), K(errno), KP(dirname));
-      } else {
-        dir = NULL;
       }
     }
   }
@@ -2277,7 +2275,7 @@ static int64_t get_cpu_cache_size(int sysconf_name, const char *sysfs_path, int6
     FILE *file = nullptr;
     file = fopen(sysfs_path, "r");
     if (file) {
-      fscanf(file, "%ld", &cache_size);
+      fscanf(file, "%" PRId64 "", &cache_size);
       fclose(file);
       cache_size *= 1024;
     }
@@ -2299,6 +2297,9 @@ int64_t get_level1_dcache_size()
   static int64_t l1_dcache_size = get_cpu_cache_size(-1, path, 32768/*default L1 dcache size : 32K*/);
 #elif defined(_WIN32)
   static int64_t l1_dcache_size = get_cpu_cache_size(-1, path, 32768);
+#elif defined(__EMSCRIPTEN__)
+  // Browser APIs do not expose CPU caches. Use the native tuning fallback.
+  static constexpr int64_t l1_dcache_size = 32768;
 #endif
   return l1_dcache_size;
 }
@@ -2312,6 +2313,9 @@ int64_t get_level1_icache_size()
   static int64_t l1_icache_size = get_cpu_cache_size(-1, path, 32768/*default L1 icache size : 32K*/);
 #elif defined(_WIN32)
   static int64_t l1_icache_size = get_cpu_cache_size(-1, path, 32768);
+#elif defined(__EMSCRIPTEN__)
+  // Browser APIs do not expose CPU caches. Use the native tuning fallback.
+  static constexpr int64_t l1_icache_size = 32768;
 #endif
   return l1_icache_size;
 }
@@ -2325,6 +2329,9 @@ int64_t get_level2_cache_size()
   static int64_t l2_cache_size = get_cpu_cache_size(-1, path, 524288/*default L2 cache size : 512K*/);
 #elif defined(_WIN32)
   static int64_t l2_cache_size = get_cpu_cache_size(-1, path, 524288);
+#elif defined(__EMSCRIPTEN__)
+  // Browser APIs do not expose CPU caches. Use the native tuning fallback.
+  static constexpr int64_t l2_cache_size = 524288;
 #endif
   return l2_cache_size;
 }
@@ -2338,54 +2345,40 @@ int64_t get_level3_cache_size()
   static int64_t l3_cache_size = get_cpu_cache_size(-1, path, 8388608/*default L3 cache size : 8192K*/);
 #elif defined(_WIN32)
   static int64_t l3_cache_size = get_cpu_cache_size(-1, path, 8388608);
+#elif defined(__EMSCRIPTEN__)
+  // Browser APIs do not expose CPU caches. Use the native tuning fallback.
+  static constexpr int64_t l3_cache_size = 8388608;
 #endif
   return l3_cache_size;
 }
 
 int extract_cert_expired_time(const char* cert, const int64_t cert_len, int64_t &expired_time)
 {
+#ifdef __EMSCRIPTEN__
+  // The local browser engine has no native TLS certificate service.
+  UNUSED(cert);
+  UNUSED(cert_len);
+  UNUSED(expired_time);
+  return OB_NOT_SUPPORTED;
+#else
   int ret = OB_SUCCESS;
-  STACK_OF(X509_INFO)  *chain = NULL;
-  BIO *cbio = NULL;
-  if (OB_ISNULL(cert)) {
+  if (OB_ISNULL(cert) || cert_len < 0) {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("certificate is null", K(ret));
-  } else if (OB_ISNULL(cbio = BIO_new_mem_buf((void*)cert, cert_len))) {
-    ret = OB_ALLOCATE_MEMORY_FAILED;
-    LOG_WARN("BIO_new_mem_buf failed", K(ret));
-  } else if (OB_ISNULL(chain = PEM_X509_INFO_read_bio(cbio, NULL, NULL, NULL))) {
-    ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("PEM_X509_INFO_read_bio failed", K(ret));
   } else {
-    ASN1_TIME *notAfter = NULL;
-    X509_INFO *x509_info = NULL;
-    if (OB_ISNULL(x509_info = sk_X509_INFO_value(chain, 0))) {
+    const auto expiry = crypto::certificate_expiry(
+        rust::Slice<const uint8_t>(reinterpret_cast<const uint8_t *>(cert), cert_len));
+    if (crypto::Code::Allocation == expiry.result.code) {
+      ret = OB_ALLOCATE_MEMORY_FAILED;
+    } else if (crypto::Code::Ok != expiry.result.code ||
+               expiry.unix_seconds > std::numeric_limits<int64_t>::max() / 1000000 ||
+               expiry.unix_seconds < std::numeric_limits<int64_t>::min() / 1000000) {
       ret = OB_INVALID_ARGUMENT;
-      LOG_WARN("get app cert failed!", K(ret));
-    } else if (OB_ISNULL((notAfter = X509_get_notAfter(x509_info->x509)))) {
-      ret = OB_INVALID_ARGUMENT;
-      LOG_WARN("X509_get_notAfter failed",K(ret));
     } else {
-      struct tm tm1;
-      memset (&tm1, 0, sizeof (tm1));
-      tm1.tm_year = (notAfter->data[ 0] - '0') * 10 + (notAfter->data[ 1] - '0') + 100;
-      tm1.tm_mon  = (notAfter->data[ 2] - '0') * 10 + (notAfter->data[ 3] - '0') - 1;
-      tm1.tm_mday = (notAfter->data[ 4] - '0') * 10 + (notAfter->data[ 5] - '0');
-      tm1.tm_hour = (notAfter->data[ 6] - '0') * 10 + (notAfter->data[ 7] - '0');
-      tm1.tm_min  = (notAfter->data[ 8] - '0') * 10 + (notAfter->data[ 9] - '0');
-      tm1.tm_sec  = (notAfter->data[10] - '0') * 10 + (notAfter->data[11] - '0');
-      time_t expired_time_t = mktime(&tm1);
-      expired_time_t += (int)(mktime(localtime(&expired_time_t)) - mktime(gmtime(&expired_time_t)));
-      expired_time = expired_time_t * 1000000;
+      expired_time = expiry.unix_seconds * 1000000;
     }
   }
-  if (NULL != cbio) {
-    BIO_free(cbio);
-  }
-  if (NULL != chain) {
-    sk_X509_INFO_pop_free(chain, X509_INFO_free);
-  }
   return ret;
+#endif
 }
 
 enum CAP_UNIT
@@ -2500,14 +2493,13 @@ int read_one_int(const char *file_name, int64_t &value)
   int ret = OB_SUCCESS;
   FILE *fp = fopen(file_name, "r");
   if (fp != nullptr) {
-    if (1 != fscanf(fp, "%ld", &value)) {
+    if (1 != fscanf(fp, "%" PRId64 "", &value)) {
       ret = OB_IO_ERROR;
       LOG_ERROR("Failed to read integer from file", K(ret));
     }
     fclose(fp);
   } else {
     ret = OB_FILE_NOT_EXIST;
-    LOG_WARN("File does not exist", K(ret));
   }
   return ret;
 }
@@ -2533,7 +2525,6 @@ int get_os_info(char *name, int64_t name_size, char *release, int64_t release_si
   int ret = OB_SUCCESS;
   if (OB_ISNULL(name) || name_size <= 0 || OB_ISNULL(release) || release_size <= 0) {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("Invalid argument", K(ret), KP(name), K(name_size), KP(release), K(release_size));
   } else {
 #ifdef __APPLE__
     // On macOS, use sysctl to get system info
@@ -2544,13 +2535,11 @@ int get_os_info(char *name, int64_t name_size, char *release, int64_t release_si
     size_t len = static_cast<size_t>(release_size);
     if (0 != sysctlbyname("kern.osproductversion", release, &len, NULL, 0)) {
       ret = OB_ERR_SYS;
-      LOG_WARN("Failed to get macOS version via sysctl", K(ret), K(errno));
     }
     release[release_size - 1] = '\0';
 #else
     FILE *file = fopen("/etc/os-release", "r");
     if (NULL == file) {
-      LOG_WARN("Failed to open /etc/os-release", K(ret));
       ret = OB_IO_ERROR;
     } else {
       char line[64];
@@ -2574,7 +2563,6 @@ int get_cpu_model(char *buf, int64_t buf_size)
   int ret = OB_SUCCESS;
   if (OB_ISNULL(buf) || buf_size <= 0) {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("Invalid argument", K(ret), KP(buf), K(buf_size));
   } else {
 #ifdef __APPLE__
     // On macOS, use sysctl to get CPU brand string
@@ -2586,14 +2574,12 @@ int get_cpu_model(char *buf, int64_t buf_size)
       len = static_cast<size_t>(buf_size);
       if (0 != sysctlbyname("hw.model", buf, &len, NULL, 0)) {
         ret = OB_ERR_SYS;
-        LOG_WARN("Failed to get CPU model via sysctl", K(ret), K(errno));
       }
     }
     buf[buf_size - 1] = '\0';
 #else
     FILE *file = fopen("/proc/cpuinfo", "r");
     if (NULL == file) {
-      LOG_WARN("Failed to open /proc/cpuinfo", K(ret));
       ret = OB_IO_ERROR;
     } else {
       char line[256];

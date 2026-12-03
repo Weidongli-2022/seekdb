@@ -16,6 +16,7 @@
 
 #define USING_LOG_PREFIX STORAGE
 #include "ob_datum_row.h"
+#include <inttypes.h>
 #include "storage/ob_i_store.h"
 #include "data_plane/scheduler/ob_dag_scheduler.h"
 
@@ -354,7 +355,6 @@ OB_DEF_DESERIALIZE(ObDatumRow)
     if (OB_FAIL(datum_buffer_.reserve(count_))) {
     }
   } else if (OB_ISNULL(storage_datums_) && OB_FAIL(init(count_))) {
-    LOG_WARN("fail to init datum row", K(ret), K_(count));
   }
   if (OB_SUCC(ret)) {
     OB_UNIS_DECODE_ARRAY(storage_datums_, count_);
@@ -390,9 +390,9 @@ DEF_TO_STRING(ObDatumRow)
       J_ARRAY_START();
       for (int64_t i = 0; i < count_; ++i) {
         if (0 == i) {
-          databuff_printf(buf, buf_len, pos, "col_id=%ld:", i);
+          databuff_printf(buf, buf_len, pos, "col_id=%" PRId64 ":", i);
         } else {
-          databuff_printf(buf, buf_len, pos, ", col_id=%ld:", i);
+          databuff_printf(buf, buf_len, pos, ", col_id=%" PRId64 ":", i);
         }
         pos += storage_datums_[i].storage_to_string(buf + pos, buf_len - pos);
       }

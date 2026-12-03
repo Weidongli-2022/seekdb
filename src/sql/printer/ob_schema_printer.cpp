@@ -16,6 +16,7 @@
 
 #define USING_LOG_PREFIX SHARE_SCHEMA
 #include "sql/printer/ob_schema_printer.h"
+#include <inttypes.h>
 #include "share/ob_autoincrement_service.h"
 #include "sql/resolver/expr/ob_raw_expr_util.h"
 
@@ -136,7 +137,6 @@ int ObSchemaPrinter::print_table_definition_columns(const ObTableSchema &table_s
   while (OB_SUCC(ret) && OB_SUCC(iter.next(col))) {
     if (OB_ISNULL(col)) {
       ret = OB_ERR_UNEXPECTED;
-      LOG_WARN("The column is null", K(ret));
     } else {
       if (col->is_shadow_column()) {
         // do nothing
@@ -328,7 +328,6 @@ int ObSchemaPrinter::print_table_definition_columns(const ObTableSchema &table_s
     }
   }
   if (ret != OB_ITER_END) {
-    LOG_WARN("Failed to iterate all table columns. iter quit. ", K(ret));
   } else {
     ret = OB_SUCCESS;
   }
@@ -471,7 +470,6 @@ int ObSchemaPrinter::print_single_index_definition(const ObTableSchema *index_sc
             if (OB_FAIL(ret)) {
             } else if (NULL == table_schema.get_column_schema(col->get_column_id())) {
               ret = OB_ERR_UNEXPECTED;
-              LOG_WARN("get column schema from data table failed", K(ret));
             } else if (OB_FAIL(last_col.assign(*table_schema.get_column_schema(col->get_column_id())))) {
             } else {
               is_valid_col = true;
@@ -530,7 +528,6 @@ int ObSchemaPrinter::print_single_index_definition(const ObTableSchema *index_sc
         }
         if (OB_FAIL(ret)) {
         } else if (!index_schema->is_index_visible() && OB_FAIL(databuff_printf(buf, buf_len, pos, " /*!80000 INVISIBLE */"))) {
-          LOG_WARN("failed to print invisible info", K(ret));
         }
       }
     }
@@ -763,7 +760,6 @@ int ObSchemaPrinter::print_spatial_index_column(const ObTableSchema &table_schem
     ObString new_col_name;
     if (OB_ISNULL(geo_col)) {
       ret = OB_ERR_UNEXPECTED;
-      LOG_WARN("The geo column schema is null, ", K(ret), K(geo_col_id));
     } else if (OB_FAIL(sql::ObSQLUtils::generate_new_name_with_escape_character(
         allocator, geo_col->get_column_name_str(), new_col_name))) {
     } else if (OB_FAIL(print_identifier(buf, buf_len, pos, new_col_name))) {
@@ -802,15 +798,12 @@ int ObSchemaPrinter::print_prefix_index_column(const ObColumnSchemaV2 &column,
                                                               NULL))) {
     } else if (OB_ISNULL(expr)) {
       ret = OB_ERR_UNEXPECTED;
-      LOG_WARN("expr is null");
     } else if (3 != expr->get_param_count()) {
       // Prefix index expression, with three columns
       ret = OB_ERR_UNEXPECTED;
-      LOG_WARN("It's wrong expr string", K(ret), K(expr->get_param_count()));
     } else if (1 != columns.count()) {
       // Expression column based on a certain column
       ret = OB_ERR_UNEXPECTED;
-      LOG_WARN("It's wrong expr string", K(ret), K(columns.count()));
     } else {
       column_name = columns.at(0).col_name_;
       ObString new_col_name;
@@ -819,10 +812,8 @@ int ObSchemaPrinter::print_prefix_index_column(const ObColumnSchemaV2 &column,
       sql::ObRawExpr *t_expr2 = expr->get_param_expr(2);
       if (OB_ISNULL(t_expr0) || OB_ISNULL(t_expr1) || OB_ISNULL(t_expr2)) {
         ret = OB_ERR_UNEXPECTED;
-        LOG_WARN("expr is null", K(ret));
       } else if (T_INT != t_expr2->get_expr_type()) {
         ret = OB_ERR_UNEXPECTED;
-        LOG_WARN("expr type is not int", K(ret));
       } else if (OB_FAIL(sql::ObSQLUtils::generate_new_name_with_escape_character(
                   allocator,
                   column_name,
@@ -831,7 +822,7 @@ int ObSchemaPrinter::print_prefix_index_column(const ObColumnSchemaV2 &column,
         const_value = (static_cast<sql::ObConstRawExpr*>(t_expr2))->get_value().get_int();
         if (OB_FAIL(print_identifier(buf, buf_len, pos, new_col_name))) {
         } else if (OB_FAIL(databuff_printf(buf, buf_len, pos,
-                                           is_last ? "(%ld))" : "(%ld), ", const_value))) {
+                                           is_last ? "(%" PRId64 "))" : "(%" PRId64 "), ", const_value))) {
         }
       }
     }
@@ -1135,7 +1126,6 @@ int ObSchemaPrinter::print_table_definition_foreign_keys(const ObTableSchema &ta
           if (OB_ISNULL(update_action_str = foreign_key_info->get_update_action_str()) ||
                      OB_ISNULL(delete_action_str = foreign_key_info->get_delete_action_str())) {
             ret = OB_ERR_UNEXPECTED;
-            LOG_WARN("reference action is invalid", K(ret), K(foreign_key_info->update_action_), K(foreign_key_info->delete_action_));
           } else {
             if (OB_FAIL(databuff_printf(buf, buf_len, pos, "ON UPDATE %s ", update_action_str))) {
             } else if (OB_FAIL(databuff_printf(buf, buf_len, pos, "ON DELETE %s ", delete_action_str))) {
@@ -1250,9 +1240,9 @@ int ObSchemaPrinter::print_table_definition_table_options(const ObTableSchema &t
       if (table_schema.get_auto_increment() > auto_increment) {
         auto_increment = table_schema.get_auto_increment();
       }
-      if (OB_FAIL(databuff_printf(buf, buf_len, pos, "AUTO_INCREMENT = %lu ", auto_increment))) {
+      if (OB_FAIL(databuff_printf(buf, buf_len, pos, "AUTO_INCREMENT = %" PRIu64 " ", auto_increment))) {
       } else if (!strict_compat_ && table_schema.get_auto_increment_cache_size() > 0 &&
-                   OB_FAIL(databuff_printf(buf, buf_len, pos, "AUTO_INCREMENT_CACHE_SIZE = %ld ",
+                   OB_FAIL(databuff_printf(buf, buf_len, pos, "AUTO_INCREMENT_CACHE_SIZE = %" PRId64 " ",
                       table_schema.get_auto_increment_cache_size()))) {
         SHARE_SCHEMA_LOG(WARN, "fail to print table auto increment cache size", K(ret),
                          K(table_schema));
@@ -1289,7 +1279,7 @@ int ObSchemaPrinter::print_table_definition_table_options(const ObTableSchema &t
   if (OB_SUCCESS == ret && !strict_compat_ && table_schema.get_block_size() >= 0
       && !is_no_key_options(sql_mode) && !is_no_table_options(sql_mode)) {
     if (OB_FAIL(databuff_printf(buf, buf_len, pos,
-                                is_index_tbl ? "BLOCK_SIZE %ld " : "BLOCK_SIZE = %ld ",
+                                is_index_tbl ? "BLOCK_SIZE %" PRId64 " " : "BLOCK_SIZE = %" PRId64 " ",
                                 table_schema.get_block_size()))) {
     }
   }
@@ -1307,25 +1297,25 @@ int ObSchemaPrinter::print_table_definition_table_options(const ObTableSchema &t
     }
   }
   if (OB_SUCCESS == ret && !strict_compat_ && !is_index_tbl && !is_no_table_options(sql_mode)) {
-    if (OB_FAIL(databuff_printf(buf, buf_len, pos, "TABLET_SIZE = %ld ",
+    if (OB_FAIL(databuff_printf(buf, buf_len, pos, "TABLET_SIZE = %" PRId64 " ",
                                 table_schema.get_tablet_size()))) {
     }
   }
   if (OB_SUCCESS == ret && !strict_compat_ && !is_index_tbl && !is_no_table_options(sql_mode)) {
-    if (OB_FAIL(databuff_printf(buf, buf_len, pos, "PCTFREE = %ld ",
+    if (OB_FAIL(databuff_printf(buf, buf_len, pos, "PCTFREE = %" PRId64 " ",
                                 table_schema.get_pctfree()))) {
     }
   }
   if (OB_SUCCESS == ret && !strict_compat_ && !is_index_tbl && table_schema.get_dop() > 1
       && !is_no_table_options(sql_mode)) {
-    if (OB_FAIL(databuff_printf(buf, buf_len, pos, "PARALLEL %ld ",
+    if (OB_FAIL(databuff_printf(buf, buf_len, pos, "PARALLEL %" PRId64 " ",
                                 table_schema.get_dop()))) {
     }
   }
   if (OB_SUCCESS == ret && !strict_compat_
       && !is_index_tbl && table_schema.get_progressive_merge_num() > 0
       && !is_no_table_options(sql_mode)) {
-    if (OB_FAIL(databuff_printf(buf, buf_len, pos, "PROGRESSIVE_MERGE_NUM = %ld ",
+    if (OB_FAIL(databuff_printf(buf, buf_len, pos, "PROGRESSIVE_MERGE_NUM = %" PRId64 " ",
             table_schema.get_progressive_merge_num()))) {
     }
   }
@@ -1506,9 +1496,9 @@ int ObSchemaPrinter::print_table_definition_table_options(
       if (table_schema.get_auto_increment() > auto_increment) {
         auto_increment = table_schema.get_auto_increment();
       }
-      if (OB_FAIL(databuff_printf(buf, buf_len, pos, "AUTO_INCREMENT = %lu ", auto_increment))) {
+      if (OB_FAIL(databuff_printf(buf, buf_len, pos, "AUTO_INCREMENT = %" PRIu64 " ", auto_increment))) {
       } else if (table_schema.get_auto_increment_cache_size() > 0 &&
-                   OB_FAIL(databuff_printf(buf, buf_len, pos, "AUTO_INCREMENT_CACHE_SIZE = %ld ",
+                   OB_FAIL(databuff_printf(buf, buf_len, pos, "AUTO_INCREMENT_CACHE_SIZE = %" PRId64 " ",
                       table_schema.get_auto_increment_cache_size()))) {
         OB_LOG(WARN, "fail to print table auto increment cache size", K(ret), K(table_schema));
       }
@@ -1545,7 +1535,7 @@ int ObSchemaPrinter::print_table_definition_table_options(
   if (OB_SUCC(ret) && !strict_compat_
       && table_schema.get_block_size() >= 0 && !is_index_tbl) {
     if (OB_FAIL(databuff_printf(buf, buf_len, pos,
-                                "BLOCK_SIZE = %ld ",
+                                "BLOCK_SIZE = %" PRId64 " ",
                                 table_schema.get_block_size()))) {
     }
   }
@@ -1557,29 +1547,29 @@ int ObSchemaPrinter::print_table_definition_table_options(
     }
   }
   if (OB_SUCCESS == ret && !strict_compat_ && !is_index_tbl) {
-    if (OB_FAIL(databuff_printf(buf, buf_len, pos, "TABLET_SIZE = %ld ",
+    if (OB_FAIL(databuff_printf(buf, buf_len, pos, "TABLET_SIZE = %" PRId64 " ",
                                 table_schema.get_tablet_size()))) {
     }
   }
   if (OB_SUCCESS == ret && !strict_compat_ && !is_index_tbl) {
-    if (OB_FAIL(databuff_printf(buf, buf_len, pos, "PCTFREE = %ld ",
+    if (OB_FAIL(databuff_printf(buf, buf_len, pos, "PCTFREE = %" PRId64 " ",
                                 table_schema.get_pctfree()))) {
     }
   }
   if (OB_SUCCESS == ret && !strict_compat_ && !is_index_tbl && table_schema.get_dop() > 1) {
-    if (OB_FAIL(databuff_printf(buf, buf_len, pos, "PARALLEL %ld ",
+    if (OB_FAIL(databuff_printf(buf, buf_len, pos, "PARALLEL %" PRId64 " ",
                                 table_schema.get_dop()))) {
     }
   }
   if (OB_SUCC(ret) && !strict_compat_  
       && !is_index_tbl && table_schema.get_progressive_merge_num() > 0) {
-    if (OB_FAIL(databuff_printf(buf, buf_len, pos, "PROGRESSIVE_MERGE_NUM = %ld ",
+    if (OB_FAIL(databuff_printf(buf, buf_len, pos, "PROGRESSIVE_MERGE_NUM = %" PRId64 " ",
             table_schema.get_progressive_merge_num()))) {
     }
   }
 
   if (OB_SUCC(ret) && !strict_compat_ && is_agent_mode) {
-    if (OB_FAIL(databuff_printf(buf, buf_len, pos, "PROGRESSIVE_MERGE_ROUND = %ld ",
+    if (OB_FAIL(databuff_printf(buf, buf_len, pos, "PROGRESSIVE_MERGE_ROUND = %" PRId64 " ",
             table_schema.get_progressive_merge_round()))) {
     }
   }
@@ -1725,7 +1715,7 @@ int ObSchemaPrinter::print_index_definition_columns(
                   } else {
                     const_value = (static_cast<sql::ObConstRawExpr*>(t_expr2))->get_value().get_int();
                     if (OB_FAIL(print_identifier(buf, buf_len, pos, column_name))) {
-                    } else if (OB_FAIL(databuff_printf(buf, buf_len, pos, "(%ld)", const_value))) {
+                    } else if (OB_FAIL(databuff_printf(buf, buf_len, pos, "(%" PRId64 ")", const_value))) {
                     }
                   }
                 }
@@ -1963,7 +1953,6 @@ int ObSchemaPrinter::print_view_definiton(const uint64_t table_id,
     }
   } else {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("buf is bull", K(ret));
   }
   return ret;
 }
@@ -2265,7 +2254,6 @@ int ObSchemaPrinter::print_database_definiton(const uint64_t database_id,
 
   if (OB_ISNULL(buf) ||  buf_len <= 0) {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("invalid argument", K(buf), K(buf_len));
   }
 
   if (OB_SUCC(ret)) {
@@ -2387,7 +2375,6 @@ int ObSchemaPrinter::print_routine_param_type(const ObRoutineParam *param,
       if (OB_SUCC(ret))  {
         if (OB_ISNULL(database_schema)) {
           ret = OB_ERR_BAD_DATABASE;
-          LOG_WARN("database not exists", K(ret), KPC(param));
         } else if (param->get_type_subname().empty()) {
           OZ (databuff_printf(buf, buf_len, pos, " \"%.*s\".\"%.*s\"",
                               database_schema->get_database_name_str().length(),
@@ -2456,11 +2443,7 @@ int ObSchemaPrinter::print_routine_param_type(const ObRoutineParam *param,
     int64_t type_pos = 0;
     uint64_t sub_type = static_cast<uint64_t>(common::ObGeoType::GEOTYPEMAX);
     char type_str[OB_MAX_SYS_PARAM_NAME_LENGTH];
-#ifdef _WIN32
-    memset(type_str, 0, OB_MAX_SYS_PARAM_NAME_LENGTH);
-#else
-    bzero(type_str, OB_MAX_SYS_PARAM_NAME_LENGTH);
-#endif
+    MEMSET(type_str, 0, OB_MAX_SYS_PARAM_NAME_LENGTH);
     if (ObGeometryTC == param->get_param_type().get_type_class()) {
       CK (OB_NOT_NULL(param_type));
       OX (sub_type = param_type->int32_values_[1]);
@@ -2827,7 +2810,6 @@ int ObSchemaPrinter::print_foreign_key_definition(const ObForeignKeyInfo &foreig
       if (OB_FAIL(schema_guard_.get_mock_fk_parent_table_schema_with_id(foreign_key_info.parent_table_id_, mock_fk_parent_table_schema))) {
       } else if (OB_ISNULL(mock_fk_parent_table_schema)) {
         ret = OB_TABLE_NOT_EXIST;
-        LOG_WARN("mock_fk_parent_table_schema is not exist or is null", K(ret), K(mock_fk_parent_table_schema), K(foreign_key_info.parent_table_id_));
       }
     } else {
       OZ (schema_guard_.get_table_schema( foreign_key_info.parent_table_id_, parent_table_schema));
@@ -2965,7 +2947,6 @@ int ObSchemaPrinter::print_constraint_definition(const ObDatabaseSchema &db_sche
   ObString cst_name;
   if (OB_ISNULL(cst)) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("constraint not found in table schema", K(ret), K(constraint_id));
   } else if (OB_FAIL(sql::ObSQLUtils::generate_new_name_with_escape_character(
                      allocator,
                      cst->get_constraint_name_str(),
@@ -2975,7 +2956,6 @@ int ObSchemaPrinter::print_constraint_definition(const ObDatabaseSchema &db_sche
     // Add not null constraint with "alter table modify c1".
     // Definition of constraint is only printed in dbms_metadata.get_ddl, so it is not supported in MySQL mode.
     ret = OB_NOT_SUPPORTED;
-    LOG_WARN("print not null constraint in mysql mode not supported", K(ret));
   } else {
     const ObString &cst_expr = cst->get_check_expr_str();
     OX (BUF_PRINTF("ALTER TABLE "));
@@ -3088,12 +3068,12 @@ int ObSchemaPrinter::print_user_definition(const ObUserInfo &user_info,
     if (0 != user_info.get_max_connections() || 0 != user_info.get_max_user_connections()) {
       if (OB_FAIL(databuff_printf(buf, buf_len, pos, " WITH"))) {
       } else if (0 != user_info.get_max_connections() &&
-                 OB_FAIL(databuff_printf(buf, buf_len, pos, " MAX_CONNECTIONS_PER_HOUR %lu",
+                 OB_FAIL(databuff_printf(buf, buf_len, pos, " MAX_CONNECTIONS_PER_HOUR %" PRIu64 "",
                                          user_info.get_max_connections()))) {
         SHARE_SCHEMA_LOG(WARN, "fail to print get max_connections",
                          K(user_info.get_max_connections()), K(ret));
       } else if (0 != user_info.get_max_user_connections() &&
-                 OB_FAIL(databuff_printf(buf, buf_len, pos, " MAX_USER_CONNECTIONS %lu",
+                 OB_FAIL(databuff_printf(buf, buf_len, pos, " MAX_USER_CONNECTIONS %" PRIu64 "",
                                          user_info.get_max_user_connections()))) {
         SHARE_SCHEMA_LOG(WARN, "fail to print get_max_user_connections",
                          K(user_info.get_max_user_connections()), K(ret));
@@ -3119,7 +3099,7 @@ int ObSchemaPrinter::print_hash_partition_elements(const ObPartitionSchema *&sch
     if (OB_ISNULL(part_array)) {
       if (is_virtual_table(schema->get_table_id())) {
         // virtual table
-        if (OB_FAIL(databuff_printf(buf, buf_len, pos, " partitions %ld\n",
+        if (OB_FAIL(databuff_printf(buf, buf_len, pos, " partitions %" PRId64 "\n",
                     schema->get_first_part_num()))) {
         }
       } else {
@@ -3369,7 +3349,7 @@ int ObSchemaPrinter::print_column_lob_params(const ObColumnSchemaV2 &column_sche
     // do nothing
   } else if (column_schema.get_lob_chunk_size() == OB_DEFAULT_LOB_CHUNK_SIZE) {
     // default value not display
-  } else if (OB_FAIL(databuff_printf(buf, buf_len, pos, " CHUNK '%ldKB'", column_schema.get_lob_chunk_size()/ObLobDataOutRowCtx::OUTROW_LOB_CHUNK_SIZE_UNIT))) {
+  } else if (OB_FAIL(databuff_printf(buf, buf_len, pos, " CHUNK '%" PRId64 "KB'", column_schema.get_lob_chunk_size()/ObLobDataOutRowCtx::OUTROW_LOB_CHUNK_SIZE_UNIT))) {
   }
   return ret;
 }
@@ -3386,7 +3366,7 @@ int ObSchemaPrinter::print_table_definition_lob_params(const ObTableSchema &tabl
   } else if (table_schema.get_lob_inrow_threshold() == OB_SYS_VAR_DEFAULT_LOB_INROW_THRESHOLD) {
     // if lob_inrow_threshold is OB_SYS_VAR_DEFAULT_LOB_INROW_THRESHOLD in new version, not display
     SHARE_SCHEMA_LOG(INFO, "new default inrow threashold not display", K(ret), "lob inrow threshold", table_schema.get_lob_inrow_threshold());
-  } else if (OB_FAIL(databuff_printf(buf, buf_len, pos, "LOB_INROW_THRESHOLD=%ld ", table_schema.get_lob_inrow_threshold()))) {
+  } else if (OB_FAIL(databuff_printf(buf, buf_len, pos, "LOB_INROW_THRESHOLD=%" PRId64 " ", table_schema.get_lob_inrow_threshold()))) {
   }
   return ret;
 }
@@ -3408,7 +3388,6 @@ int ObSchemaPrinter::print_heap_table_pk_info(const ObTableSchema &table_schema,
     if (OB_FAIL(schema_guard_.get_table_schema( simple_index_infos.at(i).table_id_, index_schema))) {
     } else if (OB_ISNULL(index_schema)) {
       ret = OB_TABLE_NOT_EXIST;
-      LOG_WARN("index table not exist", K(ret), "table_id", simple_index_infos.at(i).table_id_);
     } else if (ObIndexType::INDEX_TYPE_HEAP_ORGANIZED_TABLE_PRIMARY == index_schema->get_index_type()) {
       has_pk = true;
       break;
@@ -3426,10 +3405,8 @@ int ObSchemaPrinter::print_heap_table_pk_info(const ObTableSchema &table_schema,
       ObString new_col_name;
       if (OB_ISNULL(rowkey_column = rowkey_info.get_column(i))) {
         ret = OB_ERR_UNEXPECTED;
-        LOG_WARN("error unexpected, rowkey column must not be nullptr", K(ret));
       } else if (OB_ISNULL(column = index_schema->get_column_schema(rowkey_column->column_id_))) {
         ret = OB_ERR_UNEXPECTED;
-        LOG_WARN("col is nullptr", K(ret), K(rowkey_column->column_id_), K(*index_schema));
       } else if (column->get_column_id() == OB_HIDDEN_SESSION_ID_COLUMN_ID) {
         // do nothing
       } else if (column->is_heap_table_primary_key_column()) {

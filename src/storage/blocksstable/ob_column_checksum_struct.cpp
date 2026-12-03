@@ -15,6 +15,7 @@
  */
 #define USING_LOG_PREFIX STORAGE
 #include "storage/blocksstable/ob_column_checksum_struct.h"
+#include <inttypes.h>
 #include "lib/allocator/page_arena.h"
 namespace oceanbase
 {
@@ -92,7 +93,6 @@ int ObColumnCkmStruct::deep_copy(
   const int64_t deep_copy_size = get_deep_copy_size();
   if (OB_ISNULL(buf) || OB_UNLIKELY(buf_len < deep_copy_size + pos)) {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("invalid argument", K(ret), KP(buf), K(buf_len), K(deep_copy_size), K(pos));
   } else {
     dest.count_ = count_;
     if (count_ > 0) {
@@ -115,7 +115,6 @@ int ObColumnCkmStruct::assign(
     // do nothing
   } else if (OB_UNLIKELY(!other.is_valid())) {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("invalid argument", K(ret), K(other));
   } else {
     reset();
     if (!other.is_empty()) {
@@ -137,7 +136,6 @@ int ObColumnCkmStruct::get_column_checksums(ObIArray<int64_t> &column_checksums)
   int ret = OB_SUCCESS;
   if (OB_UNLIKELY(column_checksums.count() > 0)) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("expect empty output parameter", K(ret), K(column_checksums));
   } else if (OB_UNLIKELY(!is_valid())) {
     ret = OB_ERR_UNEXPECTED;
     LOG_WARN("current checksum struct is invalid", K(ret), KPC(this));
@@ -157,7 +155,6 @@ int ObColumnCkmStruct::reserve(
   int ret = OB_SUCCESS;
   if (OB_UNLIKELY(!is_empty())) {
     ret = OB_INIT_TWICE;
-    LOG_WARN("have alloc before, can't reserve twice", K(ret), KPC(this));
   } else {
     const int64_t alloc_mem_size = sizeof(int64_t) * column_cnt;
     if (OB_ISNULL(column_checksums_ = static_cast<int64_t *>(allocator.alloc(alloc_mem_size)))) {
@@ -183,9 +180,9 @@ int64_t ObColumnCkmStruct::to_string(char *buf, const int64_t buf_len) const
     }
     for (int i = 0; i < count_; ++i) {
       if (count_ - 1 != i) {
-        common::databuff_printf(buf, buf_len, pos, "%d:%ld,", i, column_checksums_[i]);
+        common::databuff_printf(buf, buf_len, pos, "%d:%" PRId64 ",", i, column_checksums_[i]);
       } else {
-        common::databuff_printf(buf, buf_len, pos, "%d:%ld", i, column_checksums_[i]);
+        common::databuff_printf(buf, buf_len, pos, "%d:%" PRId64 "", i, column_checksums_[i]);
       }
     }
     J_OBJ_END();

@@ -17,7 +17,8 @@
 #define USING_LOG_PREFIX  SQL_ENG
 
 #include "sql/engine/expr/ob_expr_md5.h"
-#include <openssl/md5.h>
+#include "rust/crypto.h"
+#include "share/ob_encryption_util.h"
 
 namespace oceanbase
 {
@@ -54,13 +55,9 @@ int ObExprMd5::cg_expr(ObExprCGCtx &op_cg_ctx, const ObRawExpr &raw_expr, ObExpr
   UNUSED(op_cg_ctx);
   UNUSED(raw_expr);
   int ret = OB_SUCCESS;
-  if (rt_expr.arg_cnt_ != 1) {
-    ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("md5 expr should have one param", K(ret), K(rt_expr.arg_cnt_));
-  } else if (OB_ISNULL(rt_expr.args_) || OB_ISNULL(rt_expr.args_[0])) {
-    ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("children of md5 expr is null", K(ret), K(rt_expr.args_));
-  } else {
+  {
+    OB_ASSERT(rt_expr.arg_cnt_ == 1);
+    OB_ASSERT(rt_expr.args_ != nullptr && rt_expr.args_[0] != nullptr);
     CK(ObVarcharType == rt_expr.args_[0]->datum_meta_.type_);
     rt_expr.eval_func_ = ObExprMd5::calc_md5;
   }
@@ -89,18 +86,15 @@ int ObExprMd5::calc_md5(const ObExpr &expr, ObEvalCtx &ctx, ObDatum &expr_datum)
       LOG_ERROR("alloc memory failed",
             K(ret), K(md5_raw_res_buf), K(md5_hex_res_buf), K(md5_raw_res_len), K(md5_hex_res_len));
     } else {
-      unsigned char *res = MD5(reinterpret_cast<const unsigned char *>(raw_str.ptr()),
-                              raw_str.length(),
-                              reinterpret_cast<unsigned char *>(md5_raw_res_buf));
-      if (OB_ISNULL(res)) {
-        // MD5() in openssl always return an pointer not NULL, so we need not check return value.
-        // Even so, we HAVE TO check it here. You know it.
+      const auto result = crypto::digest_into(
+          static_cast<uint32_t>(share::OB_HASH_MD5),
+          rust::Slice<const uint8_t>(reinterpret_cast<const uint8_t *>(raw_str.ptr()), raw_str.length()),
+          rust::Slice<uint8_t>(reinterpret_cast<uint8_t *>(md5_raw_res_buf), md5_raw_res_len));
+      if (crypto::Code::Ok != result.code) {
         ret = OB_ERR_UNEXPECTED;
-        LOG_WARN("md5 res null pointer", K(ret), K(res));
       } else if (OB_FAIL(to_hex_cstr(md5_raw_res_buf, md5_raw_res_len,
                                     md5_hex_res_buf, md5_hex_res_len))) {
         expr_datum.set_null();
-        LOG_WARN("to hex cstr error", K(ret));
       } else {
         size_t tmp_len = ObCharset::casedn(CS_TYPE_UTF8MB4_BIN,
                                           md5_hex_res_buf,

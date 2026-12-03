@@ -15,6 +15,7 @@
  */
 
 #include "ob_deadlock_inner_table_service.h"
+#include <inttypes.h>
 #include "share/ob_server_struct.h"
 
 namespace oceanbase
@@ -30,18 +31,18 @@ share::ObDeadlockEventHistoryTableStorage ObDeadLockInnerTableService::storage_;
 int ObDeadLockInnerTableService::init()
 {
   int ret = OB_SUCCESS;
-  if (OB_ISNULL(GCTX.meta_db_pool_)) {
+  if (OB_ISNULL(GCTX.local_store_)) {
     ret = OB_NOT_INIT;
-    DETECT_LOG(WARN, "meta_db_pool_ is not initialized", K(ret));
-  } else if (OB_FAIL(storage_.init(GCTX.meta_db_pool_))) {
+    DETECT_LOG(WARN, "local_store_ is not initialized", K(ret));
+  } else if (OB_FAIL(storage_.init(GCTX.local_store_))) {
   }
   return ret;
 }
 
 #define INSERT_DEADLOCK_EVENT_SQL "\
   insert into %s \
-  values (%lu, %lu, '%.*s', %d, %lu, \
-  '%s', %ld, %ld, '%.*s', '%.*s', %lu, '%s', %lu,\
+  values (%" PRIu64 ", %" PRIu64 ", '%.*s', %d, %" PRIu64 ", \
+  '%s', %" PRId64 ", %" PRId64 ", '%.*s', '%.*s', %" PRIu64 ", '%s', %" PRIu64 ",\
   '%.*s', '%.*s', '%.*s',\
   '%.*s', '%.*s', '%.*s', '%.*s', '%.*s', '%.*s')"
 

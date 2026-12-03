@@ -80,7 +80,6 @@ int ObLockUserResolver::resolve(const ParseNode &parse_tree)
               SQL_RESV_LOG(ERROR, "name node is null", K(ret));
             } else if (2 != name_nodes[i]->num_child_) {
               ret = OB_INVALID_ARGUMENT;
-              LOG_WARN("sql_parser parse user error", K(ret));
             } else if (OB_ISNULL(name_nodes[i]->children_[0])) {
               ret = OB_INVALID_ARGUMENT;
               SQL_RESV_LOG(ERROR, "name invalid", KP(name_nodes[i]->children_[0]), K(ret));
@@ -95,7 +94,11 @@ int ObLockUserResolver::resolve(const ParseNode &parse_tree)
                 host_name.assign_ptr(user_hostname_node->children_[1]->str_value_,
                                      static_cast<int32_t>(user_hostname_node->children_[1]->str_len_));
               }
-              if (OB_FAIL(check_dcl_on_inner_user(node->type_,
+              if (user_name.empty()) {
+                ret = OB_CANNOT_USER;
+                const ObString operation = ObString::make_string("ALTER USER");
+                LOG_USER_ERROR(OB_CANNOT_USER, operation.length(), operation.ptr(), host_name.length(), host_name.ptr());
+              } else if (OB_FAIL(check_dcl_on_inner_user(node->type_,
                                                   session_info_->get_priv_user_id(),
                                                   user_name,
                                                   host_name))) {

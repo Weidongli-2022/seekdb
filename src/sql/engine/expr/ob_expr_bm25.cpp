@@ -17,6 +17,7 @@
 #define USING_LOG_PREFIX SQL_ENG
 #include "sql/engine/expr/ob_expr_bm25.h"
 #include "sql/resolver/expr/ob_raw_expr.h"
+#include "share/ob_math_compat.h"
 
 namespace oceanbase
 {
@@ -39,7 +40,6 @@ int ObExprBM25::calc_result_typeN(
 
   if (OB_UNLIKELY(param_num != expected_param_num)) {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("BM25 expr should have correct parameters", K(ret), K(param_num), K(expected_param_num));
   } else {
     types[TOKEN_DOC_CNT_PARAM_IDX].set_calc_type(ObIntType);
     types[TOTAL_DOC_CNT_PARAM_IDX].set_calc_type(ObIntType);
@@ -83,9 +83,6 @@ int ObExprBM25::eval_bm25_relevance_expr(const ObExpr &expr, ObEvalCtx &ctx, ObD
       || doc_length_datum->is_null() || token_weight_datum->is_null()
       || avg_doc_token_cnt_datum->is_null() || related_token_cnt_datum->is_null())) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpected null datum", K(ret), KPC(token_doc_cnt_datum), KPC(total_doc_cnt_datum),
-        KPC(doc_length_datum), KPC(token_weight_datum), KPC(avg_doc_token_cnt_datum),
-        KPC(related_token_cnt_datum));
   } else {
     const int64_t token_doc_cnt = token_doc_cnt_datum->get_int();
     const int64_t total_doc_cnt = total_doc_cnt_datum->get_int();
@@ -123,7 +120,6 @@ int ObExprBM25::eval_batch_bm25_relevance_expr(const ObExpr &expr, ObEvalCtx &ct
   } else if (OB_UNLIKELY(token_doc_cnt_datum.at(0)->is_null() || total_doc_cnt_datum.at(0)->is_null()
       || token_weight_datum.at(0)->is_null() || avg_doc_token_cnt_datum.at(0)->is_null())) {
       ret = OB_ERR_UNEXPECTED;
-      LOG_WARN("unexpected null datum", K(ret), KPC(token_weight_datum.at(0)), KPC(avg_doc_token_cnt_datum.at(0)));
   } else {
     const int64_t token_doc_cnt = token_doc_cnt_datum.at(0)->get_int();
     const int64_t total_doc_cnt = total_doc_cnt_datum.at(0)->get_int();
@@ -134,7 +130,6 @@ int ObExprBM25::eval_batch_bm25_relevance_expr(const ObExpr &expr, ObEvalCtx &ct
     for (int64_t i = 0; OB_SUCC(ret) && i < size; ++i) {
       if (OB_UNLIKELY(doc_length_datum.at(i)->is_null() || related_token_cnt_datum.at(i)->is_null())) {
         ret = OB_ERR_UNEXPECTED;
-        LOG_WARN("unexpected null datum", K(ret), KPC(doc_length_datum.at(i)), KPC(related_token_cnt_datum.at(i)));
       } else if (!skip.contain(i) && !eval_flags.at(i)) {
         const int64_t related_token_cnt = related_token_cnt_datum.at(i)->get_uint();
         const uint64_t doc_token_cnt = doc_length_datum.at(i)->get_uint();
@@ -162,7 +157,7 @@ double ObExprBM25::query_token_weight(const int64_t doc_freq, const int64_t doc_
   // Since we might use approximate count statistic for total doc cnt, possibilities there are
   //   document frequencies larger than total doc cnt
   const double diff = (len - df) > 0 ? (len - df) : 0;
-  const double idf = std::log((diff + 0.5) / (df + 0.5));
+  const double idf = math_compat::log((diff + 0.5) / (df + 0.5));
   return MAX(p_epsilon, idf) * (1.0 + p_k1);
 }
 

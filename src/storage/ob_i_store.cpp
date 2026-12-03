@@ -17,6 +17,7 @@
 #define USING_LOG_PREFIX STORAGE
 
 #include "ob_i_store.h"
+#include <inttypes.h>
 #include "share/rc/ob_server_runtime.h"
 #include "storage/tx/ob_tx_ctx.h"
 #include "storage/tx_storage/ob_ls_service.h"
@@ -332,14 +333,14 @@ int64_t ObStoreRow::to_string(char *buffer, const int64_t length) const
   if (NULL != buffer && length >= 0) {
 
     pos += flag_.to_string(buffer + pos, length - pos);
-    common::databuff_printf(buffer, length, pos, " capacity_=%ld ", capacity_);
+    common::databuff_printf(buffer, length, pos, " capacity_=%" PRId64 " ", capacity_);
     common::databuff_printf(buffer, length, pos, "is_get=%d ", is_get_);
     common::databuff_printf(buffer, length, pos, "from_base=%d ", from_base_);
-    common::databuff_printf(buffer, length, pos, "trans_id=%ld ", trans_id_.hash());
-    common::databuff_printf(buffer, length, pos, "scan_index=%ld ", scan_index_);
+    common::databuff_printf(buffer, length, pos, "trans_id=%" PRId64 " ", trans_id_.hash());
+    common::databuff_printf(buffer, length, pos, "scan_index=%" PRId64 " ", scan_index_);
     common::databuff_printf(buffer, length, pos, "multi_version_row_flag=%d ", row_type_flag_.flag_);
     pos += row_type_flag_.to_string(buffer + pos, length - pos);
-    common::databuff_printf(buffer, length, pos, " row_val={count=%ld,", row_val_.count_);
+    common::databuff_printf(buffer, length, pos, " row_val={count=%" PRId64 ",", row_val_.count_);
     common::databuff_printf(buffer, length, pos, "cells=[");
     if (NULL != row_val_.cells_) {
       for (int64_t i = 0; i < row_val_.count_; ++i) {
@@ -349,10 +350,10 @@ int64_t ObStoreRow::to_string(char *buffer, const int64_t length) const
     }
     common::databuff_printf(buffer, length, pos, "] ");
     common::databuff_printf(buffer, length, pos, "is_sparse_row=%d ", is_sparse_row_);
-    common::databuff_printf(buffer, length, pos, "snapshot_version=%ld ", snapshot_version_);
+    common::databuff_printf(buffer, length, pos, "snapshot_version=%" PRId64 " ", snapshot_version_);
     common::databuff_printf(buffer, length, pos, "fast_filtered=%d ", fast_filter_skipped_);
-    common::databuff_printf(buffer, length, pos, "group_idx_=%ld ", group_idx_);
-    common::databuff_printf(buffer, length, pos, "last_purge_ts=%ld ", last_purge_ts_);
+    common::databuff_printf(buffer, length, pos, "group_idx_=%" PRId64 " ", group_idx_);
+    common::databuff_printf(buffer, length, pos, "last_purge_ts=%" PRId64 " ", last_purge_ts_);
     if (is_sparse_row_ && NULL != column_ids_) {
       common::databuff_printf(buffer, length, pos, "column_id=[");
       for (int64_t i = 0; i < row_val_.count_; ++i) {
@@ -400,7 +401,6 @@ int ObLockRowChecker::check_lock_row_valid(const blocksstable::ObDatumRow &row, 
   int64_t rowkey_read_cnt = MIN(read_info.get_seq_read_column_count(), read_info.get_rowkey_count());
   if (OB_UNLIKELY(!read_info.is_valid() || row.get_column_count() < rowkey_read_cnt)) {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("invalid argument", KR(ret), K(read_info), K(row));
   } else if (row.is_uncommitted_row()) {
     const ObColumnIndexArray &col_index = read_info.get_columns_index();
     for (int i = rowkey_read_cnt; i < row.get_column_count(); ++i) {
@@ -433,7 +433,6 @@ int get_orig_default_row(const share::schema::ObTableSchema &table_schema,
   const int64_t column_cnt = table_schema.get_column_count();
   if (OB_UNLIKELY(!default_row.is_valid() || default_row.count_ != column_ids.count() || column_ids.count() > column_cnt + 2)) {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("Invalid argument", K(ret), K(column_cnt), K(default_row), K(column_ids.count()));
   }
   for (int64_t i = 0; OB_SUCC(ret) && i < column_ids.count(); ++i) {
     if (column_ids.at(i).col_id_ == OB_HIDDEN_TRANS_VERSION_COLUMN_ID ||
@@ -445,7 +444,6 @@ int get_orig_default_row(const share::schema::ObTableSchema &table_schema,
         const share::schema::ObColumnSchemaV2 *column = table_schema.column_begin()[j];
         if (NULL == column) {
           ret = OB_ERR_UNEXPECTED;
-          LOG_WARN("column must not null", K(ret), K(j), K(column_cnt));
         } else if (column->get_column_id() == column_ids.at(i).col_id_) {
           if (OB_FAIL(default_row.storage_datums_[i].from_obj_enhance(column->get_orig_default_value()))) {
           } else {
@@ -455,7 +453,6 @@ int get_orig_default_row(const share::schema::ObTableSchema &table_schema,
       }
       if (OB_SUCC(ret) && !found) {
         ret = OB_ERR_SYS;
-        LOG_WARN("column id not found", K(ret), K(column_ids.at(i)));
       }
     }
   }

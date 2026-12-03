@@ -16,6 +16,8 @@
 
 #define USING_LOG_PREFIX RS
 #include "rootserver/ob_schema2ddl_sql.h"
+#include <inttypes.h>
+#include "lib/utility/ob_smart_var.h"
 
 #include "share/schema/ob_schema_service.h"
 
@@ -51,7 +53,6 @@ int ObSchema2DDLSql::convert(
     if (OB_FAIL(table_schema.assign(orig_table_schema))) {
     } else if (!table_schema.is_valid() || NULL == sql_buf || buf_size <= 0) {
       ret = OB_INVALID_ARGUMENT;
-      LOG_WARN("invalid argument", K(table_schema), KP(sql_buf), K(buf_size), K(ret));
     }
 
     // table name part
@@ -60,11 +61,8 @@ int ObSchema2DDLSql::convert(
           "create table %s(", table_schema.get_table_name());
       if (n < 0) {
         ret = OB_ERR_SYS;
-        LOG_WARN("snprintf failed", K(n), K(ret));
       } else if (n >= buf_size - sql_buf_write) {
         ret = OB_BUF_NOT_ENOUGH;
-        LOG_WARN("sql buf is not long enough:", "remain_buf_size", buf_size - sql_buf_write,
-            "need", n, K(ret));
       } else {
         sql_buf_write += n;
       }
@@ -77,7 +75,6 @@ int ObSchema2DDLSql::convert(
       const ObColumnSchemaV2 *column = *iter;
       if (NULL == column) {
         ret = OB_ERR_UNEXPECTED;
-        LOG_WARN("column is null", KP(column), K(ret));
       } else {
         if (column->get_rowkey_position() > 0 && ObStringTC == column->get_data_type_class()) {
           (const_cast<ObColumnSchemaV2*>(column))->set_data_length(
@@ -90,11 +87,8 @@ int ObSchema2DDLSql::convert(
               column->get_column_name(), type_str_buf);
           if (n < 0) {
             ret = OB_ERR_SYS;
-            LOG_WARN("snprintf failed", K(n), K(ret));
           } else if (n >= buf_size - sql_buf_write) {
             ret = OB_BUF_NOT_ENOUGH;
-            LOG_WARN("sql buf is not long enough", "remain_buf_size", buf_size - sql_buf_write,
-                "need", n, K(ret));
           } else {
             sql_buf_write += n;
           }
@@ -107,11 +101,8 @@ int ObSchema2DDLSql::convert(
             is_first_rowkey = false;
             if (n < 0) {
               ret = OB_ERR_SYS;
-              LOG_WARN("snprintf failed", K(n), K(ret));
             } else if (n >= OB_MAX_SQL_LENGTH - key_buf_write) {
               ret = OB_BUF_NOT_ENOUGH;
-              LOG_WARN("primary key buf is not long enough",
-                  "remain_buf_size", OB_MAX_SQL_LENGTH - key_buf_write, "need", n, K(ret));
             } else {
               key_buf_write += n;
             }
@@ -137,7 +128,7 @@ int ObSchema2DDLSql::convert(
           }
         }
         if (OB_SUCC(ret)) {
-          if (OB_FAIL(part_def.append_fmt("partition by key (%s) partitions %ld",
+          if (OB_FAIL(part_def.append_fmt("partition by key (%s) partitions %" PRId64 "",
               partition_key_str.ptr(), table_schema.get_all_part_num()))) {
           }
         }
@@ -155,11 +146,8 @@ int ObSchema2DDLSql::convert(
       }
       if (n < 0) {
         ret = OB_ERR_SYS;
-        LOG_WARN("snprintf failed", K(n), K(ret));
       } else if (n >= buf_size - sql_buf_write) {
         ret = OB_BUF_NOT_ENOUGH;
-        LOG_WARN("sql buf is not long enough", "remain_buf_size", buf_size - sql_buf_write,
-            "need", n, K(ret));
       }
     }
   }
@@ -176,7 +164,6 @@ int ObSchema2DDLSql::type2str(
   int64_t nwrite = 0;
   if (!column_schema.is_valid() || NULL == str_buf || buf_size <= 0) {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("invalid argument", K(column_schema), KP(str_buf), K(buf_size), K(ret));
   } else {
     {
       switch (column_schema.get_data_type()) {
@@ -239,14 +226,10 @@ int ObSchema2DDLSql::type2str(
       }
       if (n < 0) {
         ret = OB_ERR_SYS;
-        LOG_WARN("snprintf failed", K(n), K(ret));
       } else if (0 == n) {
         ret = OB_NOT_SUPPORTED;
-        LOG_WARN("the type is not supported", "data_type", column_schema.get_data_type(), K(ret));
       } else if (buf_size <= n) {
         ret = OB_BUF_NOT_ENOUGH;
-        LOG_WARN("type string buffer is not enough", "data_type", column_schema.get_data_type(),
-            K(buf_size), "need_size", n, K(ret));
       }
     }
   }
@@ -268,11 +251,8 @@ int ObSchema2DDLSql::type2str(
 
     if (n < 0) {
       ret = OB_ERR_SYS;
-      LOG_WARN("snprintf failed", K(n), K(ret));
     } else if (buf_size - nwrite <= n) {
       ret = OB_BUF_NOT_ENOUGH;
-      LOG_WARN("type string buffer is not enough", "data_type", column_schema.get_data_type(),
-          K(buf_size), "need_size", n, K(ret));
     }
   }
 
@@ -287,7 +267,7 @@ int ObSchema2DDLSql::type2str(
         int64_t value = 0;
         if (OB_FAIL(column_schema.get_orig_default_value().get_int(value))) {
         } else {
-          n = snprintf(str_buf + nwrite, buf_size - nwrite, " default %ld", value);
+          n = snprintf(str_buf + nwrite, buf_size - nwrite, " default %" PRId64, value);
         }
       } else if (ObTinyIntType == column_schema.get_data_type()) {
         int8_t value = 0;
@@ -300,7 +280,7 @@ int ObSchema2DDLSql::type2str(
         uint64_t value = 0;
         if (OB_FAIL(column_schema.get_orig_default_value().get_uint64(value))) {
         } else {
-          n = snprintf(str_buf + nwrite, buf_size - nwrite, " default %ld", value);
+          n = snprintf(str_buf + nwrite, buf_size - nwrite, " default %" PRIu64, value);
         }
       } else if (ObVarcharType == column_schema.get_data_type()) {
         ObString value;
@@ -315,17 +295,12 @@ int ObSchema2DDLSql::type2str(
       if (OB_FAIL(ret)) {
       } else if (n < 0) {
         ret = OB_ERR_SYS;
-        LOG_WARN("snprintf failed", K(n), K(ret));
       } else if (0 == n) {
         if (ObTimestampType != column_schema.get_data_type()) {
           ret = OB_NOT_SUPPORTED;
-          LOG_WARN("the type is not supported",
-              "data_type", column_schema.get_data_type(), K(ret));
         }
       } else if (buf_size <= n) {
         ret = OB_BUF_NOT_ENOUGH;
-        LOG_WARN("type string buffer is not enough", "data_type", column_schema.get_data_type(),
-            K(buf_size), "need_size", n, K(ret));
       }
     }
   }

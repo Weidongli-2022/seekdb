@@ -16,6 +16,7 @@
 
 #define USING_LOG_PREFIX LIB_TIME
 #include "share/ob_time_utility2.h"
+#include <inttypes.h>
 
 #define IS_MINUS(str, is_minus) \
   if (OB_SUCC(ret)) \
@@ -161,8 +162,6 @@ int ObTimeUtility2::timestamp_format_to_str(const struct tm &t, int64_t usec, co
       || OB_UNLIKELY(!is_valid_date(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday))
       || OB_UNLIKELY(!is_valid_time(t.tm_hour, t.tm_min, t.tm_sec, static_cast<int>(usec)))) {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("invalid argument", K(format), K(buf), K(buf_len), K(t.tm_year), K(t.tm_mon),
-             K(t.tm_mday), K(t.tm_hour), K(t.tm_min), K(t.tm_sec), K(usec));
   } else if (pos >= buf_len) {
     ret = OB_SIZE_OVERFLOW;
     //size overflow isn't an error, so don't print warnings
@@ -203,7 +202,7 @@ int ObTimeUtility2::timestamp_format_to_str(const struct tm &t, int64_t usec, co
             break;
           }
           case 'f': { //Microseconds (000000..999999)
-            ret = databuff_printf(buf, buf_len, pos, "%06ld", usec);
+            ret = databuff_printf(buf, buf_len, pos, "%06" PRId64 "", usec);
             break;
           }
           case 'H': { //Hour (00..23)
@@ -448,7 +447,6 @@ int ObTimeUtility2::extract_usec(const ObString &str, int64_t &pos, int64_t &use
   if (OB_ISNULL(str.ptr()) || OB_UNLIKELY(str.length() <= 0)
       || OB_UNLIKELY(pos < 0) || OB_UNLIKELY(pos >= str.length())) {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("invalid argument", K(str), K(pos));
   } else {
     const char *cur_ptr = str.ptr() + pos;
     const char *end_ptr = str.ptr() + str.length();

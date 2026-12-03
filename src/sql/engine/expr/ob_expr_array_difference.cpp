@@ -55,10 +55,8 @@ int ObExprArrayDifference::calc_result_type1(ObExprResType &type,
 
   if (OB_ISNULL(session = const_cast<ObSQLSessionInfo *>(type_ctx.get_session()))) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("ObSQLSessionInfo is null", K(ret));
   } else if (OB_ISNULL(exec_ctx = session->get_cur_exec_ctx())) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("ObExecContext is null", K(ret));
   } else if (ob_is_null(type1.get_type())) {
     is_null_res = true;
   } else if (!ob_is_collection_sql_type(type1.get_type())) {
@@ -67,12 +65,10 @@ int ObExprArrayDifference::calc_result_type1(ObExprResType &type,
   } else if (OB_FAIL(ObArrayExprUtils::get_coll_type_by_subschema_id(exec_ctx, type1.get_subschema_id(), coll_type))) {
   } else if (coll_type->type_id_ != ObNestedType::OB_ARRAY_TYPE && coll_type->type_id_ != ObNestedType::OB_VECTOR_TYPE) {
     ret = OB_ERR_INVALID_TYPE_FOR_OP;
-    LOG_WARN("invalid collection type", K(ret), K(coll_type->type_id_));
   } else if (OB_FAIL(ObArrayExprUtils::get_array_element_type(exec_ctx, type1.get_subschema_id(), src_elem_type, depth, is_vec))) {
   } else if (depth != 1) {
     ret = OB_NOT_SUPPORTED;
     LOG_USER_ERROR(OB_NOT_SUPPORTED, "array_difference with multi-dimension array");
-    LOG_WARN("not supported array dimension", K(ret), K(depth));
   } else if (ob_is_int_uint_tc(src_elem_type.get_obj_type())) {
     coll_calc_type = ObObjType::ObIntType;
   } else if (ob_is_float_tc(src_elem_type.get_obj_type())) {
@@ -82,7 +78,6 @@ int ObExprArrayDifference::calc_result_type1(ObExprResType &type,
   } else {
     ret = OB_NOT_SUPPORTED;
     LOG_USER_ERROR(OB_NOT_SUPPORTED, "array_difference with non-numeric type");
-    LOG_WARN("not supported array data type", K(ret), K(src_elem_type.get_obj_type()));
   }
   if (OB_FAIL(ret)) {
   } else if (is_null_res) {
@@ -119,11 +114,19 @@ int ObExprArrayDifference::calc_difference(ObIArrayType *src_arr, ObIArrayType *
     } else if (i == 0 && OB_FALSE_IT(last_elem = this_elem)) {
     } else if (ob_is_int_uint_tc(obj_type)) {
       ObArrayFixedSize<int64_t> *array_obj = static_cast<ObArrayFixedSize<int64_t> *>(res_arr);
-      if (OB_FAIL(ObArrayExprUtils::raw_check_minus<int64_t>(
-                      this_elem.get_int() - last_elem.get_int(), 
-                      this_elem.get_int(), 
-                      last_elem.get_int()))) {
-      } else if (OB_FAIL(array_obj->push_back(this_elem.get_int() - last_elem.get_int()))) {
+      // The result is signed BIGINT even for unsigned input arrays. Preserve
+      // the full input values until after subtraction and range checking.
+      const __int128 current = ob_is_uint_tc(obj_type)
+          ? static_cast<__int128>(this_elem.get_uint64())
+          : static_cast<__int128>(this_elem.get_int());
+      const __int128 previous = ob_is_uint_tc(obj_type)
+          ? static_cast<__int128>(last_elem.get_uint64())
+          : static_cast<__int128>(last_elem.get_int());
+      const __int128 difference = current - previous;
+      if (difference < INT64_MIN || difference > INT64_MAX) {
+        ret = OB_OPERATE_OVERFLOW;
+        LOG_USER_ERROR(OB_OPERATE_OVERFLOW, "Array", "BIGINT");
+      } else if (OB_FAIL(array_obj->push_back(static_cast<int64_t>(difference)))) {
       }
     } else if (ob_is_float_tc(obj_type)) {
       ObArrayFixedSize<float> *array_obj = static_cast<ObArrayFixedSize<float> *>(res_arr);
@@ -207,7 +210,6 @@ int ObExprArrayDifference::eval_array_difference_batch(const ObExpr &expr, ObEva
         LOG_USER_ERROR(OB_NOT_SUPPORTED, "array_difference with array contains null element");
       } else if (OB_NOT_NULL(res_arr) && OB_FALSE_IT(res_arr->clear())) {
       } else if (OB_ISNULL(res_arr) && OB_FAIL(ObArrayExprUtils::construct_array_obj(tmp_allocator, ctx, res_subschema_id, res_arr, false))) {
-        LOG_WARN("construct array obj failed", K(ret));
       } else if (OB_FAIL(calc_difference(src_arr, res_arr))) {
       } else {
         int32_t res_size = res_arr->get_raw_binary_len();
@@ -218,7 +220,6 @@ int ObExprArrayDifference::eval_array_difference_batch(const ObExpr &expr, ObEva
         } else if (OB_FAIL(output_result.get_reserved_buffer(res_buf, res_buf_len))) {
         } else if (res_buf_len < res_size) {
           ret = OB_ERR_UNEXPECTED;
-          LOG_WARN("get invalid res buf len", K(ret), K(res_buf_len), K(res_size));
         } else if (OB_FAIL(res_arr->get_raw_binary(res_buf, res_buf_len))) {
         } else if (OB_FAIL(output_result.lseek(res_size, 0))) {
         } else {

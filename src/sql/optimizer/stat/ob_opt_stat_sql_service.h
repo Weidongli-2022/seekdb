@@ -29,7 +29,6 @@ namespace sqlclient
 {
 class ObMySQLResult;
 }
-class ObServerConfig;
 class ObMySQLProxy;
 
 struct ObOptKeyInfo
@@ -81,11 +80,11 @@ struct ObOptKeyColumnStat
 
 enum ObOptStatCompressType
 {
-  ZSTD_1_3_8_COMPRESS         = 0,
+  ZSTD_COMPRESS         = 0,
   MAX_COMPRESS                = 1
 };
 
-static const char *bitmap_compress_lib_name[ObOptStatCompressType::MAX_COMPRESS] = {"zstd_1.3.8"};
+static const char *bitmap_compress_lib_name[ObOptStatCompressType::MAX_COMPRESS] = {"zstd"};
 /**
  * SQL Service for fetching/updating table level statistics and column level statistics
  */
@@ -95,7 +94,7 @@ public:
   ObOptStatSqlService();
   ~ObOptStatSqlService();
   bool is_inited() const { return inited_; }
-  int init(ObMySQLProxy *proxy, ObServerConfig *config);
+  int init(ObMySQLProxy *proxy);
 
   int fetch_table_stat(const ObOptTableStat::Key &key,
                        ObIArray<ObOptTableStat> &all_part_stats);
@@ -274,7 +273,6 @@ private:
   bool inited_;
   ObMySQLProxy *mysql_proxy_;
   lib::ObMutex mutex_;
-  ObServerConfig *config_;
 };
 
 }

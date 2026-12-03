@@ -16,6 +16,7 @@
 
 #define USING_LOG_PREFIX SQL_OPT
 #include "ob_log_delete.h"
+#include <inttypes.h>
 #include "sql/optimizer/ob_join_order.h"
 
 using namespace oceanbase;
@@ -44,7 +45,6 @@ int ObLogDelete::est_cost()
   ObLogicalOperator *child = NULL;
   if (OB_ISNULL(child = get_child(ObLogicalOperator::first_child))) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("child is null", K(ret), K(child));
   } else {
     double op_cost = 0.0;
     if (OB_FAIL(inner_est_cost(child->get_card(), op_cost))) {
@@ -63,7 +63,6 @@ int ObLogDelete::do_re_est_cost(EstimateCostInfo &param, double &card, double &o
   ObLogicalOperator *child = NULL;
   if (OB_ISNULL(child = get_child(ObLogicalOperator::first_child))) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("get unexpected null", K(child), K(ret));
   } else {
     double child_card = child->get_card();
     double child_cost = child->get_cost();
@@ -82,7 +81,6 @@ int ObLogDelete::inner_est_cost(double child_card, double &op_cost)
   int ret = OB_SUCCESS;
   if (OB_ISNULL(get_plan())) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("get unexpected null", K(ret), K(get_plan()));
   } else if (OB_FAIL(inner_est_cost(get_plan()->get_optimizer_context(),
                                     get_index_dml_infos(),
                                     child_card,
@@ -104,7 +102,6 @@ int ObLogDelete::inner_est_cost(const ObOptimizerContext &opt_ctx,
   if (OB_UNLIKELY(cost_info.index_count_ <= 0) ||
       OB_ISNULL(delete_dml_info = index_infos.at(0))) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("get unexpected null", K(ret), K(delete_dml_info));
   } else if (OB_FALSE_IT(cost_info.constraint_count_ = delete_dml_info->ck_cst_exprs_.count())) {
   } else if (OB_FAIL(ObOptEstCost::cost_delete(cost_info, op_cost, opt_ctx))) {
   }
@@ -133,7 +130,6 @@ int ObLogDelete::generate_multi_part_partition_id_expr()
   for (int64_t i = 0; OB_SUCC(ret) && i < get_index_dml_infos().count(); ++i) {
     if (OB_ISNULL(get_index_dml_infos().at(i))) {
       ret = OB_ERR_UNEXPECTED;
-      LOG_WARN("index dml info is null", K(ret));
     } else if (OB_FAIL(generate_old_calc_partid_expr(*get_index_dml_infos().at(i)))) {
     } else { /*do nothing*/ }
   }
@@ -166,7 +162,7 @@ int ObLogDelete::get_plan_item_info(PlanText &plan_text,
       ret = BUF_PRINTF("with_barrier");
     }
     if (OB_SUCC(ret) && get_das_dop() > 0) {
-      ret = BUF_PRINTF(", das_dop=%ld", this->get_das_dop());
+      ret = BUF_PRINTF(", das_dop=%" PRId64 "", this->get_das_dop());
     }
     END_BUF_PRINT(plan_item.special_predicates_, 
                   plan_item. special_predicates_len_);
@@ -182,7 +178,6 @@ int ObLogDelete::op_is_update_pk_with_dop(bool &is_update)
     IndexDMLInfo *index_dml_info = index_dml_infos_.at(0);
     if (OB_ISNULL(index_dml_info)) {
       ret = OB_ERR_UNEXPECTED;
-      LOG_WARN("unexpected nullptr", K(ret), K(index_dml_infos_));
     } else if (!is_pdml_update_split_) {
       // is_update = false;
     } else if (index_dml_info->is_update_primary_key_ && (is_pdml() || get_das_dop() > 1)) {

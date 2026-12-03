@@ -19,6 +19,7 @@
 #include "common/udt/ob_collection_type.h"
 #include "common/udt/ob_array_type.h"
 #include "common/udt/ob_array_utils.h"
+#include "lib/container/ob_se_array.h"
 #include "sql/engine/expr/ob_expr_lob_utils.h"
 #include "sql/engine/expr/ob_array_expr_utils.h"
 #include "sql/engine/ob_exec_context.h"
@@ -66,7 +67,6 @@ int ObExprArrayFirst::calc_result_typeN(ObExprResType& type,
 
   if (OB_ISNULL(exec_ctx)) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("exec ctx is null", K(ret));
   } else if (ob_is_null(lambda_type)) {
     is_null_res = true;
   }
@@ -77,11 +77,9 @@ int ObExprArrayFirst::calc_result_typeN(ObExprResType& type,
       is_null_res = true;
     } else if (!ob_is_collection_sql_type(types_stack[i].get_type())) {
       ret = OB_ERR_INVALID_TYPE_FOR_OP;
-      LOG_WARN("invalid data type", K(ret), K(types_stack[i].get_type()));
     } else if (OB_FAIL(ObArrayExprUtils::get_coll_type_by_subschema_id(exec_ctx, types_stack[i].get_subschema_id(), coll_type))) {
     } else if (coll_type->type_id_ != ObNestedType::OB_ARRAY_TYPE && coll_type->type_id_ != ObNestedType::OB_VECTOR_TYPE) {
       ret = OB_ERR_INVALID_TYPE_FOR_OP;
-      LOG_WARN("invalid collection type", K(ret), K(coll_type->type_id_));
     }
   }
   
@@ -90,14 +88,11 @@ int ObExprArrayFirst::calc_result_typeN(ObExprResType& type,
     type.set_null();
   } else if (!ob_is_int_uint_tc(lambda_type)) {
     ret = OB_ERR_INVALID_TYPE_FOR_OP;
-    LOG_WARN("invalid data type", K(ret), K(lambda_type));
   } else if (OB_FAIL(exec_ctx->get_sqludt_meta_by_subschema_id(types_stack[1].get_subschema_id(), arr_meta))) {
   } else if (OB_ISNULL(coll_info = reinterpret_cast<const ObSqlCollectionInfo *>(arr_meta.value_))) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("array collection info is null", K(ret));
   } else if (OB_ISNULL(arr_type = static_cast<ObCollectionArrayType *>(coll_info->collection_meta_))) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("array collection array type is null", K(ret), K(*coll_info));
   } else if (arr_type->element_type_->type_id_ == ObNestedType::OB_BASIC_TYPE) {
     ObCollectionBasicType *elem_type = static_cast<ObCollectionBasicType *>(arr_type->element_type_);
     type.set_meta(elem_type->basic_meta_.get_meta_type());
@@ -113,7 +108,6 @@ int ObExprArrayFirst::calc_result_typeN(ObExprResType& type,
     }
   } else {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpected ObNestedType type", K(ret), K(arr_type->element_type_->type_id_));
   }
 
   return ret;
@@ -127,28 +121,27 @@ int ObExprArrayFirst::eval_array_first(const ObExpr &expr, ObEvalCtx &ctx, ObDat
   ObExprArrayMapInfo *info = static_cast<ObExprArrayMapInfo *>(expr.extra_info_);
   ObIArrayType *src_arrs[expr.arg_cnt_ - 1];
   ObDatum *datum_val = NULL;
+  ObSEArray<ObExpr *, 16> recompute_exprs;
   bool is_null_res = false;
   uint32_t arr_dim = 0;
 
   if (ob_is_null(expr.obj_meta_.get_type())) {
     res.set_null();
-  } else if (OB_UNLIKELY(OB_ISNULL(info))) {
+  } else if (OB_UNLIKELY(OB_ISNULL(info)
+                        || (info->param_num_ > 0 && OB_ISNULL(info->param_exprs_)))) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("expr extra info is null", K(ret));
   } else if (OB_FAIL(eval_src_arrays(expr, ctx, tmp_allocator, src_arrs, arr_dim, is_null_res))) {
   } else if (is_null_res) {
     res.set_null();
+  } else if (arr_dim > 0 && OB_FAIL(collect_lambda_recompute_exprs(*expr.args_[0], recompute_exprs))) {
   } else {
-    ObExprArrayMapInfo *info = static_cast<ObExprArrayMapInfo *>(expr.extra_info_);
-    bool is_set_lambda_para = true;
     bool found_res = false;
-    for (uint32_t i = 0; i < arr_dim && !found_res && is_set_lambda_para && OB_SUCC(ret); i++) {
-      if (OB_FAIL(set_lambda_para(tmp_allocator, ctx, info, src_arrs, expr.arg_cnt_ - 1, i, is_set_lambda_para))) {
-      } else if (is_set_lambda_para && OB_FALSE_IT(ObSQLUtils::clear_expr_eval_flags(*expr.args_[0], ctx))) {
-      } else if (OB_FAIL(expr.args_[0]->eval(ctx, datum_val))) {
+    const bool reevaluate_predicate = info->param_num_ > 0 || !recompute_exprs.empty();
+    for (uint32_t i = 0; OB_SUCC(ret) && i < arr_dim && !found_res && (i == 0 || reevaluate_predicate); ++i) {
+      if (OB_FAIL(set_lambda_para(tmp_allocator, ctx, info, src_arrs, expr.arg_cnt_ - 1, i))) {
+      } else if (OB_FAIL(eval_lambda_expr(*expr.args_[0], ctx, recompute_exprs, datum_val))) {
       } else if (datum_val->is_null()) {
         ret = OB_ERR_INVALID_TYPE_FOR_OP;
-        LOG_WARN("invalid data type", K(ret));
       } else if (datum_val->get_bool()) {
         found_res = true;
         if (src_arrs[0]->is_null(i)) {
@@ -169,7 +162,6 @@ int ObExprArrayFirst::eval_array_first(const ObExpr &expr, ObEvalCtx &ctx, ObDat
             res.from_obj(elem_obj);
             ObExprStrResAlloc res_alloc(expr, ctx);
             if (elem_obj.is_string_type() && OB_FAIL(res.deep_copy(res, res_alloc))) {
-              LOG_WARN("fail to deep copy for res datum", K(ret), K(elem_obj), K(res));
             }
           }
         }

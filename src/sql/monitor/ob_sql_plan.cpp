@@ -13,9 +13,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
- 
+
 
 #define USING_LOG_PREFIX SQL
+
+#include <cinttypes>
 
 #include "data_plane/transaction/ob_i_transaction_service.h"
 #include "query/session/ob_inner_sql_connection_access.h"
@@ -84,16 +86,14 @@ int ObSqlPlan::store_sql_plan(ObLogPlan* log_plan, ObPhysicalPlan* phy_plan)
   ObLogicalPlanRawData compress_plan;
   if (OB_ISNULL(phy_plan)) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpected null phy plan", K(ret));
   } else if (OB_FAIL(init_buffer(plan_text))) {
-  } else if (OB_FAIL(get_sql_plan_infos(plan_text, 
+  } else if (OB_FAIL(get_sql_plan_infos(plan_text,
                                         log_plan->get_plan_root(),
                                         sql_plan_infos))) {
   } else if (OB_FAIL(compress_plan.compress_logical_plan(allocator_, sql_plan_infos))) {
   } else if (OB_FAIL(phy_plan->set_logical_plan(compress_plan))) {
   }
   if (OB_FAIL(ret)) {
-    LOG_WARN("failed to store sql plan", K(ret));
     ret = OB_SUCCESS;
   }
   destroy_buffer(plan_text);
@@ -101,8 +101,8 @@ int ObSqlPlan::store_sql_plan(ObLogPlan* log_plan, ObPhysicalPlan* phy_plan)
 }
 
 int ObSqlPlan::store_sql_plan_for_explain(ObExecContext *ctx,
-                                          ObLogPlan* plan, 
-                                          ExplainType type, 
+                                          ObLogPlan* plan,
+                                          ExplainType type,
                                           const ObString& plan_table,
                                           const ObString& statement_id,
                                           const ObExplainDisplayOpt& option,
@@ -115,7 +115,7 @@ int ObSqlPlan::store_sql_plan_for_explain(ObExecContext *ctx,
   ObSEArray<ObSqlPlanItem*, 16> sql_plan_infos;
   bool allocate_mem_failed = false;
   if (OB_FAIL(init_buffer(plan_text))) {
-  } else if (OB_FAIL(get_sql_plan_infos(plan_text, 
+  } else if (OB_FAIL(get_sql_plan_infos(plan_text,
                                         plan->get_plan_root(),
                                         sql_plan_infos))) {
   }
@@ -128,11 +128,10 @@ int ObSqlPlan::store_sql_plan_for_explain(ObExecContext *ctx,
   }
   allocate_mem_failed |= OB_ALLOCATE_MEMORY_FAILED == ret;
   if (OB_FAIL(plan_text_to_strings(out_plan_text, plan_strs))) {
-  } else if (OB_FAIL(inner_store_sql_plan_for_explain(ctx, 
+  } else if (OB_FAIL(inner_store_sql_plan_for_explain(ctx,
                                                       plan_table,
                                                       statement_id,
                                                       sql_plan_infos))) {
-    LOG_WARN("failed to store explain plan", K(ret));
     if (plan_table.compare("PLAN_TABLE") == 0) {
       //ignore error for default
       ret = OB_SUCCESS;
@@ -149,7 +148,7 @@ int ObSqlPlan::store_sql_plan_for_explain(ObExecContext *ctx,
 }
 
 int ObSqlPlan::print_sql_plan(ObLogicalOperator* plan_top,
-                              ExplainType type, 
+                              ExplainType type,
                               const ObExplainDisplayOpt& option,
                               ObIArray<common::ObString> &plan_strs)
 {
@@ -159,7 +158,7 @@ int ObSqlPlan::print_sql_plan(ObLogicalOperator* plan_top,
   plan_text.type_ = type;
   ObSEArray<ObSqlPlanItem*, 16> sql_plan_infos;
   if (OB_FAIL(init_buffer(plan_text))) {
-  } else if (OB_FAIL(get_sql_plan_infos(plan_text, 
+  } else if (OB_FAIL(get_sql_plan_infos(plan_text,
                                         plan_top,
                                         sql_plan_infos))) {
   } else if (OB_FAIL(format_sql_plan(sql_plan_infos,
@@ -169,7 +168,6 @@ int ObSqlPlan::print_sql_plan(ObLogicalOperator* plan_top,
   } else if (OB_FAIL(plan_text_to_strings(out_plan_text, plan_strs))) {
   }
   if (OB_FAIL(ret)) {
-    LOG_WARN("failed to store sql plan", K(ret));
     ret = OB_SUCCESS;
   }
   destroy_buffer(plan_text);
@@ -183,7 +181,6 @@ int ObSqlPlan::get_plan_outline_info_one_line(PlanText &plan_text,
   const ObQueryCtx *query_ctx = NULL;
   if (OB_ISNULL(plan) || OB_ISNULL(query_ctx = plan->get_optimizer_context().get_query_ctx())) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpected NULL", K(ret), K(plan), K(query_ctx));
   } else {
     plan_text.is_used_hint_ = false;
     plan_text.is_oneline_ = true;
@@ -210,10 +207,9 @@ int ObSqlPlan::get_plan_used_hint_info_one_line(PlanText &plan_text,
 {
   int ret = OB_SUCCESS;
   const ObQueryCtx *query_ctx = NULL;
-  if (OB_ISNULL(plan) || 
+  if (OB_ISNULL(plan) ||
       OB_ISNULL(query_ctx = plan->get_optimizer_context().get_query_ctx())) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpected NULL", K(ret), K(plan), K(query_ctx));
   } else {
     const ObQueryHint &query_hint = query_ctx->get_query_hint();
     plan_text.is_used_hint_ = true;
@@ -257,7 +253,6 @@ int ObSqlPlan::construct_outline_global_hint(ObLogPlan &plan, ObGlobalHint &outl
   const ObQueryCtx *query_ctx = NULL;
   if (OB_ISNULL(query_ctx = plan.get_optimizer_context().get_query_ctx())) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpected NULL", K(ret), K(query_ctx));
   } else {
     if (NULL != (del_upd_plan = dynamic_cast<ObDelUpdLogPlan*>(&plan))) {
       if (del_upd_plan->use_pdml()) {
@@ -300,14 +295,12 @@ int ObSqlPlan::inner_store_sql_plan_for_explain(ObExecContext *ctx,
       OB_ISNULL(ctx->get_sql_proxy()) ||
       OB_ISNULL(session = ctx->get_my_session())) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpect null sql proxy", K(ret));
   } else if (OB_FAIL(
                  query::ObInnerSQLConnectionAccess::
                      create_spi_connection_with_external_session(
                          session, conn_guard))) {
   } else if (OB_ISNULL(conn = conn_guard.get_ptr())) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpect null sql connection", K(ret));
   } else if (OB_FAIL(prepare_and_store_session(session,
                                                saved_session,
                                                save_tx_desc,
@@ -318,14 +311,13 @@ int ObSqlPlan::inner_store_sql_plan_for_explain(ObExecContext *ctx,
     ObSqlPlanItem *plan_item = sql_plan_infos.at(i);
     if (OB_ISNULL(plan_item)) {
       ret = OB_ERR_UNEXPECTED;
-      LOG_WARN("unexpect null plan item", K(ret));
     }  else if (OB_FAIL(escape_quotes(*plan_item))) {
     } else if (OB_FAIL(sql.assign_fmt("INSERT INTO %.*s VALUES( \
       '%.*s', \
       CASE WHEN (SELECT MAX(PLAN_ID) FROM %.*s) IS NULL\
           THEN 0\
           ELSE (SELECT MAX(PLAN_ID) FROM %.*s)\
-          END + %ld,  \
+          END + %" PRId64 ",  \
       '%.*s', \
       '%.*s', \
       '%.*s', \
@@ -334,7 +326,7 @@ int ObSqlPlan::inner_store_sql_plan_for_explain(ObExecContext *ctx,
       '%.*s', \
       '%.*s', \
       '%.*s', \
-      %ld, \
+      %" PRId64 ", \
       '%.*s', \
       '%.*s', \
       %d, \
@@ -343,25 +335,25 @@ int ObSqlPlan::inner_store_sql_plan_for_explain(ObExecContext *ctx,
       %d, \
       %d, \
       %d, \
-      %ld, \
-      %ld, \
-      %ld, \
-      %ld, \
+      %" PRId64 ", \
+      %" PRId64 ", \
+      %" PRId64 ", \
+      %" PRId64 ", \
       '%.*s', \
       '%.*s', \
       '%.*s', \
-      %ld, \
+      %" PRId64 ", \
       '%.*s', \
       '%.*s', \
-      %ld, \
-      %ld, \
-      %ld, \
+      %" PRId64 ", \
+      %" PRId64 ", \
+      %" PRId64 ", \
       '%.*s', \
       '%.*s', \
       '%.*s', \
       '%.*s', \
       '%.*s', \
-      %ld, \
+      %" PRId64 ", \
       '%.*s', \
       '%.*s' \
       )",
@@ -435,7 +427,7 @@ int ObSqlPlan::inner_store_sql_plan_for_explain(ObExecContext *ctx,
       (int)plan_item->other_xml_len_,
       plan_item->other_xml_
       ))) {
-    } else if (OB_FAIL(conn->execute_write(sql.ptr(), 
+    } else if (OB_FAIL(conn->execute_write(sql.ptr(),
                                           affected_rows))) {
     }
   }
@@ -460,47 +452,47 @@ int ObSqlPlan::inner_store_sql_plan_for_explain(ObExecContext *ctx,
 int ObSqlPlan::escape_quotes(ObSqlPlanItem &plan_item)
 {
   int ret = OB_SUCCESS;
-  if (OB_FAIL(inner_escape_quotes(plan_item.operation_, 
+  if (OB_FAIL(inner_escape_quotes(plan_item.operation_,
                                   plan_item.operation_len_))) {
-  } else if (OB_FAIL(inner_escape_quotes(plan_item.options_, 
+  } else if (OB_FAIL(inner_escape_quotes(plan_item.options_,
                                          plan_item.options_len_))) {
-  } else if (OB_FAIL(inner_escape_quotes(plan_item.object_node_, 
+  } else if (OB_FAIL(inner_escape_quotes(plan_item.object_node_,
                                          plan_item.object_node_len_))) {
-  } else if (OB_FAIL(inner_escape_quotes(plan_item.object_owner_, 
+  } else if (OB_FAIL(inner_escape_quotes(plan_item.object_owner_,
                                          plan_item.object_owner_len_))) {
-  } else if (OB_FAIL(inner_escape_quotes(plan_item.object_name_, 
+  } else if (OB_FAIL(inner_escape_quotes(plan_item.object_name_,
                                          plan_item.object_name_len_))) {
-  } else if (OB_FAIL(inner_escape_quotes(plan_item.object_alias_, 
+  } else if (OB_FAIL(inner_escape_quotes(plan_item.object_alias_,
                                          plan_item.object_alias_len_))) {
-  } else if (OB_FAIL(inner_escape_quotes(plan_item.object_type_, 
+  } else if (OB_FAIL(inner_escape_quotes(plan_item.object_type_,
                                          plan_item.object_type_len_))) {
-  } else if (OB_FAIL(inner_escape_quotes(plan_item.optimizer_, 
+  } else if (OB_FAIL(inner_escape_quotes(plan_item.optimizer_,
                                          plan_item.optimizer_len_))) {
-  } else if (OB_FAIL(inner_escape_quotes(plan_item.other_tag_, 
+  } else if (OB_FAIL(inner_escape_quotes(plan_item.other_tag_,
                                          plan_item.other_tag_len_))) {
-  } else if (OB_FAIL(inner_escape_quotes(plan_item.partition_start_, 
+  } else if (OB_FAIL(inner_escape_quotes(plan_item.partition_start_,
                                          plan_item.partition_start_len_))) {
-  } else if (OB_FAIL(inner_escape_quotes(plan_item.partition_stop_, 
+  } else if (OB_FAIL(inner_escape_quotes(plan_item.partition_stop_,
                                          plan_item.partition_stop_len_))) {
-  } else if (OB_FAIL(inner_escape_quotes(plan_item.other_, 
+  } else if (OB_FAIL(inner_escape_quotes(plan_item.other_,
                                          plan_item.other_len_))) {
-  } else if (OB_FAIL(inner_escape_quotes(plan_item.distribution_, 
+  } else if (OB_FAIL(inner_escape_quotes(plan_item.distribution_,
                                          plan_item.distribution_len_))) {
-  } else if (OB_FAIL(inner_escape_quotes(plan_item.access_predicates_, 
+  } else if (OB_FAIL(inner_escape_quotes(plan_item.access_predicates_,
                                          plan_item.access_predicates_len_))) {
-  } else if (OB_FAIL(inner_escape_quotes(plan_item.filter_predicates_, 
+  } else if (OB_FAIL(inner_escape_quotes(plan_item.filter_predicates_,
                                          plan_item.filter_predicates_len_))) {
-  } else if (OB_FAIL(inner_escape_quotes(plan_item.startup_predicates_, 
+  } else if (OB_FAIL(inner_escape_quotes(plan_item.startup_predicates_,
                                          plan_item.startup_predicates_len_))) {
-  } else if (OB_FAIL(inner_escape_quotes(plan_item.projection_, 
+  } else if (OB_FAIL(inner_escape_quotes(plan_item.projection_,
                                          plan_item.projection_len_))) {
-  } else if (OB_FAIL(inner_escape_quotes(plan_item.special_predicates_, 
+  } else if (OB_FAIL(inner_escape_quotes(plan_item.special_predicates_,
                                          plan_item.special_predicates_len_))) {
-  } else if (OB_FAIL(inner_escape_quotes(plan_item.qblock_name_, 
+  } else if (OB_FAIL(inner_escape_quotes(plan_item.qblock_name_,
                                          plan_item.qblock_name_len_))) {
-  } else if (OB_FAIL(inner_escape_quotes(plan_item.remarks_, 
+  } else if (OB_FAIL(inner_escape_quotes(plan_item.remarks_,
                                          plan_item.remarks_len_))) {
-  } else if (OB_FAIL(inner_escape_quotes(plan_item.other_xml_, 
+  } else if (OB_FAIL(inner_escape_quotes(plan_item.other_xml_,
                                          plan_item.other_xml_len_))) {
   }
   return ret;
@@ -525,7 +517,6 @@ int ObSqlPlan::inner_escape_quotes(char* &ptr, int64_t &length)
     int64_t pos = 0;
     if (OB_ISNULL(buf=(char*)allocator_.alloc(buf_len))) {
       ret = OB_ALLOCATE_MEMORY_FAILED;
-      LOG_WARN("failed to allocate memory", K(ret));
     } else {
       for (int64_t i = 0; i < length; ++i) {
         if (ptr[i] == '\'') {
@@ -540,43 +531,41 @@ int ObSqlPlan::inner_escape_quotes(char* &ptr, int64_t &length)
   return ret;
 }
 
-int ObSqlPlan::get_sql_plan_infos(PlanText &plan_text, 
+int ObSqlPlan::get_sql_plan_infos(PlanText &plan_text,
                                   ObLogicalOperator* plan_top,
                                   ObIArray<ObSqlPlanItem*> &sql_plan_infos)
 {
   int ret = OB_SUCCESS;
   if (OB_ISNULL(plan_top)) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpect null plan", K(ret));
   //get operator tree info
-  } else if (OB_FAIL(get_plan_tree_infos(plan_text, 
-                                         plan_top, 
+  } else if (OB_FAIL(get_plan_tree_infos(plan_text,
+                                         plan_top,
                                          sql_plan_infos,
                                          0,
                                          1,
                                          false))) {
   } else if (sql_plan_infos.empty()) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpect null plan", K(ret));
   //get used hint、outline info
-  } else if (OB_FAIL(get_plan_used_hint_info(plan_text, 
-                                             plan_top, 
+  } else if (OB_FAIL(get_plan_used_hint_info(plan_text,
+                                             plan_top,
                                              sql_plan_infos.at(0)))) {
-  } else if (OB_FAIL(get_qb_name_trace(plan_text, 
-                                      plan_top->get_plan(), 
+  } else if (OB_FAIL(get_qb_name_trace(plan_text,
+                                      plan_top->get_plan(),
                                       sql_plan_infos.at(0)))) {
-  } else if (OB_FAIL(get_plan_outline_info(plan_text, 
-                                           plan_top, 
+  } else if (OB_FAIL(get_plan_outline_info(plan_text,
+                                           plan_top,
                                            sql_plan_infos.at(0)))) {
-  } else if (OB_FAIL(get_plan_other_info(plan_text, 
-                                         plan_top->get_plan(), 
+  } else if (OB_FAIL(get_plan_other_info(plan_text,
+                                         plan_top->get_plan(),
                                          sql_plan_infos.at(0)))) {
   }
   return ret;
 }
 
 int ObSqlPlan::get_plan_tree_infos(PlanText &plan_text,
-                                  ObLogicalOperator* op, 
+                                  ObLogicalOperator* op,
                                   ObIArray<ObSqlPlanItem*> &sql_plan_infos,
                                   int depth,
                                   int position,
@@ -585,23 +574,21 @@ int ObSqlPlan::get_plan_tree_infos(PlanText &plan_text,
   int ret = OB_SUCCESS;
   if (OB_ISNULL(plan_text.buf_) || OB_ISNULL(op)) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpect null op", K(ret));
   } else if (plan_text.buf_len_ - plan_text.pos_ < sizeof(ObSqlPlanItem)) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("buffer size is not enough", K(ret));
   } else {
     ObSqlPlanItem *plan_item = new(plan_text.buf_ + plan_text.pos_)ObSqlPlanItem();
     plan_text.pos_ += sizeof(ObSqlPlanItem);
     plan_item->depth_ = depth;
     plan_item->position_ = position;
     plan_item->is_last_child_ = is_last_child;
-    if (OB_FAIL(op->get_plan_item_info(plan_text, 
+    if (OB_FAIL(op->get_plan_item_info(plan_text,
                                        *plan_item))) {
     } else if (OB_FAIL(sql_plan_infos.push_back(plan_item))) {
     }
     for (int i = 0; OB_SUCC(ret) && i < op->get_num_of_child(); ++i) {
-      if (OB_FAIL(SMART_CALL(get_plan_tree_infos(plan_text, 
-                                                 op->get_child(i), 
+      if (OB_FAIL(SMART_CALL(get_plan_tree_infos(plan_text,
+                                                 op->get_child(i),
                                                  sql_plan_infos,
                                                  depth + 1,
                                                  i+1,
@@ -613,7 +600,7 @@ int ObSqlPlan::get_plan_tree_infos(PlanText &plan_text,
 }
 
 int ObSqlPlan::get_plan_used_hint_info(PlanText &plan_text,
-                                      ObLogicalOperator* plan_top, 
+                                      ObLogicalOperator* plan_top,
                                       ObSqlPlanItem* sql_plan_item)
 {
   int ret = OB_SUCCESS;
@@ -622,7 +609,6 @@ int ObSqlPlan::get_plan_used_hint_info(PlanText &plan_text,
   if (OB_ISNULL(plan_top) || OB_ISNULL(plan_top->get_plan()) || OB_ISNULL(sql_plan_item) ||
       OB_ISNULL(query_ctx = plan_top->get_plan()->get_optimizer_context().get_query_ctx())) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpected NULL", K(ret), K(plan_top), K(query_ctx));
   } else {
     const ObQueryHint &query_hint = query_ctx->get_query_hint();
     PlanText temp_text;
@@ -655,11 +641,10 @@ int ObSqlPlan::get_plan_tree_used_hint(PlanText &plan_text,
   int ret = OB_SUCCESS;
   if (OB_ISNULL(op)) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpect null op", K(ret));
   } else if (OB_FAIL(op->print_used_hint(plan_text))) {
   }
   for (int i = 0; OB_SUCC(ret) && i < op->get_num_of_child(); ++i) {
-    if (OB_FAIL(SMART_CALL(get_plan_tree_used_hint(plan_text, 
+    if (OB_FAIL(SMART_CALL(get_plan_tree_used_hint(plan_text,
                                                    op->get_child(i))))) {
     }
   }
@@ -667,7 +652,7 @@ int ObSqlPlan::get_plan_tree_used_hint(PlanText &plan_text,
 }
 
 int ObSqlPlan::get_qb_name_trace(PlanText &plan_text,
-                                ObLogPlan* plan, 
+                                ObLogPlan* plan,
                                 ObSqlPlanItem* sql_plan_item)
 {
   int ret = OB_SUCCESS;
@@ -675,7 +660,6 @@ int ObSqlPlan::get_qb_name_trace(PlanText &plan_text,
   if (OB_ISNULL(plan) || OB_ISNULL(sql_plan_item) ||
       OB_ISNULL(query_ctx = plan->get_optimizer_context().get_query_ctx())) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpected NULL", K(ret), K(plan), K(query_ctx));
   } else {
     PlanText temp_text;
     temp_text.buf_ = plan_text.buf_ + plan_text.pos_;
@@ -686,7 +670,7 @@ int ObSqlPlan::get_qb_name_trace(PlanText &plan_text,
     int64_t &pos = temp_text.pos_;
     const ObIArray<QbNames> &stmt_id_map = query_ctx->get_query_hint().stmt_id_map_;
     for (int64_t i = 0; OB_SUCC(ret) && i < stmt_id_map.count(); ++i) {
-      if (OB_FAIL(BUF_PRINTF("  stmt_id:%ld, ", i))) {
+      if (OB_FAIL(BUF_PRINTF("  stmt_id:%" PRId64 ", ", i))) {
       } else if (OB_FAIL(stmt_id_map.at(i).print_qb_names(temp_text))) {
       } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
         /* Do nothing */
@@ -702,7 +686,7 @@ int ObSqlPlan::get_qb_name_trace(PlanText &plan_text,
 }
 
 int ObSqlPlan::get_plan_outline_info(PlanText &plan_text,
-                                    ObLogicalOperator* plan_top, 
+                                    ObLogicalOperator* plan_top,
                                     ObSqlPlanItem* sql_plan_item)
 {
   int ret = OB_SUCCESS;
@@ -710,7 +694,6 @@ int ObSqlPlan::get_plan_outline_info(PlanText &plan_text,
   if (OB_ISNULL(plan_top) || OB_ISNULL(plan_top->get_plan()) || OB_ISNULL(sql_plan_item) ||
       OB_ISNULL(query_ctx = plan_top->get_plan()->get_optimizer_context().get_query_ctx())) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpected NULL", K(ret), K(plan_top), K(query_ctx));
   } else {
     PlanText temp_text;
     temp_text.is_used_hint_ = false;
@@ -746,7 +729,6 @@ int ObSqlPlan::reset_plan_tree_outline_flag(ObLogicalOperator* op)
   int ret = OB_SUCCESS;
   if (OB_ISNULL(op) || OB_ISNULL(op->get_plan())) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpect null op", K(ret));
   } else {
     op->get_plan()->reset_outline_print_flags();
   }
@@ -763,11 +745,10 @@ int ObSqlPlan::get_plan_tree_outline(PlanText &plan_text,
   int ret = OB_SUCCESS;
   if (OB_ISNULL(op)) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpect null op", K(ret));
   } else if (OB_FAIL(op->print_outline_data(plan_text))) {
   }
   for (int i = 0; OB_SUCC(ret) && i < op->get_num_of_child(); ++i) {
-    if (OB_FAIL(SMART_CALL(get_plan_tree_outline(plan_text, 
+    if (OB_FAIL(SMART_CALL(get_plan_tree_outline(plan_text,
                                                  op->get_child(i))))) {
     }
   }
@@ -775,7 +756,7 @@ int ObSqlPlan::get_plan_tree_outline(PlanText &plan_text,
 }
 
 int ObSqlPlan::get_plan_other_info(PlanText &plan_text,
-                                  ObLogPlan* plan, 
+                                  ObLogPlan* plan,
                                   ObSqlPlanItem* sql_plan_item)
 {
   int ret = OB_SUCCESS;
@@ -784,14 +765,13 @@ int ObSqlPlan::get_plan_other_info(PlanText &plan_text,
   if (OB_ISNULL(plan) || OB_ISNULL(sql_plan_item) ||
       OB_ISNULL(stmt=plan->get_stmt()) || OB_ISNULL(query_ctx=stmt->get_query_ctx())) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpect null param", K(ret));
   } else {
     ObObjPrintParams print_params(query_ctx->get_timezone_info());
     ObPhyPlanType plan_type = plan->get_optimizer_context().get_phy_plan_type();
     ret = OB_E(EventTable::EN_PRINT_CONSTRAINTS_INFO) OB_SUCCESS;
     bool only_show_constraint = OB_SUCCESS != ret && EXPLAIN_UNINITIALIZED == plan_text.type_;
     ret = OB_SUCCESS;
-    BEGIN_BUF_PRINT  
+    BEGIN_BUF_PRINT
     if (OB_SUCC(ret) && !only_show_constraint) {
       if (OB_FAIL(BUF_PRINTF("  Plan Type:"))) {
       } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
@@ -814,15 +794,15 @@ int ObSqlPlan::get_plan_other_info(PlanText &plan_text,
       } else { /* Do nothing */ }
       for (int64_t i = 0; OB_SUCC(ret) && NULL != params && i < params->count() && i < 100; i++) {
         if (OB_FAIL(BUF_PRINTF(OUTPUT_PREFIX))) {
-        } else if (OB_FAIL(BUF_PRINTF(":%ld => ", i))) {
+        } else if (OB_FAIL(BUF_PRINTF(":%" PRId64 " => ", i))) {
         } else {
           int64_t save_pos = pos;
-          if (OB_FAIL(params->at(i).print_sql_literal(buf, 
-                                                      buf_len, 
-                                                      pos, 
+          if (OB_FAIL(params->at(i).print_sql_literal(buf,
+                                                      buf_len,
+                                                      pos,
                                                       print_params))) {
-            //ignore size overflow error 
-            pos = save_pos;                                                  
+            //ignore size overflow error
+            pos = save_pos;
           }
           if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
           } else { /* Do nothing */ }
@@ -866,9 +846,9 @@ int ObSqlPlan::get_constraint_info(char *buf,
     } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
     }
     for (int64_t i = 0; OB_SUCC(ret) && i < ctx.all_plan_const_param_constraints_.count(); ++i) {
-      if (OB_FAIL(print_constraint_info(buf, 
-                                        buf_len, 
-                                        pos, 
+      if (OB_FAIL(print_constraint_info(buf,
+                                        buf_len,
+                                        pos,
                                         ctx.all_plan_const_param_constraints_.at(i)))) {
       }
     }
@@ -880,9 +860,9 @@ int ObSqlPlan::get_constraint_info(char *buf,
     } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
     }
     for (int64_t i = 0; OB_SUCC(ret) && i < ctx.all_possible_const_param_constraints_.count(); ++i) {
-      if (OB_FAIL(print_constraint_info(buf, 
-                                        buf_len, 
-                                        pos, 
+      if (OB_FAIL(print_constraint_info(buf,
+                                        buf_len,
+                                        pos,
                                         ctx.all_possible_const_param_constraints_.at(i)))) {
       }
     }
@@ -894,9 +874,9 @@ int ObSqlPlan::get_constraint_info(char *buf,
     } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
     }
     for (int64_t i = 0; OB_SUCC(ret) && i < ctx.all_equal_param_constraints_.count(); ++i) {
-      if (OB_FAIL(print_constraint_info(buf, 
-                                        buf_len, 
-                                        pos, 
+      if (OB_FAIL(print_constraint_info(buf,
+                                        buf_len,
+                                        pos,
                                         ctx.all_equal_param_constraints_.at(i)))) {
       }
     }
@@ -908,9 +888,9 @@ int ObSqlPlan::get_constraint_info(char *buf,
     } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
     }
     for (int64_t i = 0; OB_SUCC(ret) && i < ctx.all_expr_constraints_.count(); ++i) {
-      if (OB_FAIL(print_constraint_info(buf, 
-                                        buf_len, 
-                                        pos, 
+      if (OB_FAIL(print_constraint_info(buf,
+                                        buf_len,
+                                        pos,
                                         ctx.all_expr_constraints_.at(i)))) {
       }
     }
@@ -926,11 +906,10 @@ int ObSqlPlan::print_constraint_info(char *buf,
   int ret = OB_SUCCESS;
   if (info.const_idx_.count() != info.const_params_.count()) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpect constraint info", K(info), K(ret));
   }
   for (int64_t i = 0; OB_SUCC(ret) && i < info.const_idx_.count(); ++i) {
     if (OB_FAIL(BUF_PRINTF(OUTPUT_PREFIX))) {
-    } else if (OB_FAIL(BUF_PRINTF(":%ld = ", info.const_idx_.at(i)))) {
+    } else if (OB_FAIL(BUF_PRINTF(":%" PRId64 " = ", info.const_idx_.at(i)))) {
     } else if (OB_FAIL(info.const_params_.at(i).print_sql_literal(buf, buf_len, pos))) {
     } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
     } else { /* Do nothing */ }
@@ -946,15 +925,15 @@ int ObSqlPlan::print_constraint_info(char *buf,
   int ret = OB_SUCCESS;
   if (info.use_abs_cmp_) {
     if (OB_FAIL(BUF_PRINTF(OUTPUT_PREFIX))) {
-    } else if (OB_FAIL(BUF_PRINTF(":%ld = abs( :%ld )", 
-                          info.first_param_idx_, 
+    } else if (OB_FAIL(BUF_PRINTF(":%" PRId64 " = abs( :%" PRId64 " )",
+                          info.first_param_idx_,
                           info.second_param_idx_))) {
     } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
     } else { /* Do nothing */ }
   } else {
     if (OB_FAIL(BUF_PRINTF(OUTPUT_PREFIX))) {
-    } else if (OB_FAIL(BUF_PRINTF(":%ld = :%ld", 
-                          info.first_param_idx_, 
+    } else if (OB_FAIL(BUF_PRINTF(":%" PRId64 " = :%" PRId64 "",
+                          info.first_param_idx_,
                           info.second_param_idx_))) {
     } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
     } else { /* Do nothing */ }
@@ -970,7 +949,6 @@ int ObSqlPlan::print_constraint_info(char *buf,
   int ret = OB_SUCCESS;
   if (OB_ISNULL(info.pre_calc_expr_)) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpect null expr", K(ret));
   } else if (OB_FAIL(BUF_PRINTF(OUTPUT_PREFIX))) {
   } else if (OB_FAIL(info.pre_calc_expr_->get_name(buf, buf_len, pos))) {
   } else if (OB_FAIL(BUF_PRINTF(" result is "))) {
@@ -1002,15 +980,14 @@ int ObSqlPlan::print_constraint_info(char *buf,
 }
 
 int ObSqlPlan::format_sql_plan(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
-                              ExplainType type, 
+                              ExplainType type,
                               const ObExplainDisplayOpt& option,
                               PlanText &plan_text,
                               const bool alloc_buffer)
 {
   int ret = OB_SUCCESS;
-  if (alloc_buffer && 
+  if (alloc_buffer &&
       OB_FAIL(init_buffer(plan_text))) {
-    LOG_WARN("failed to init buffer", K(ret));
   } else if (sql_plan_infos.empty()) {
     //do nothing
   } else {
@@ -1029,7 +1006,6 @@ int ObSqlPlan::format_sql_plan(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
         bool only_show_constraint = OB_SUCCESS != ret;
         ret = OB_SUCCESS;
         if (only_show_constraint && OB_FAIL(format_other_info(sql_plan_infos, plan_text))) {
-          LOG_WARN("failed to print other info", K(ret));
         }
       }
     } else if (EXPLAIN_OUTLINE == type) {
@@ -1079,7 +1055,7 @@ int ObSqlPlan::PlanFormatHelper::init()
   return ret;
 }
 
-int ObSqlPlan::get_plan_table_formatter(ObIArray<ObSqlPlanItem*> &sql_plan_infos, 
+int ObSqlPlan::get_plan_table_formatter(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
                                         const ObExplainDisplayOpt& option,
                                         ObSqlPlan::PlanFormatHelper &format_helper)
 {
@@ -1092,7 +1068,6 @@ int ObSqlPlan::get_plan_table_formatter(ObIArray<ObSqlPlanItem*> &sql_plan_infos
     ObSqlPlanItem *plan_item = sql_plan_infos.at(i);
     if (OB_ISNULL(plan_item)) {
       ret = OB_ERR_UNEXPECTED;
-      LOG_WARN("unexpect null plan item", K(ret));
     }
     //ID
     if (OB_SUCC(ret)) {
@@ -1118,7 +1093,7 @@ int ObSqlPlan::get_plan_table_formatter(ObIArray<ObSqlPlanItem*> &sql_plan_infos
     //EST ROWS
     if (OB_SUCC(ret)) {
       if (plan_item->cardinality_ >= 0) {
-        snprintf(buffer, sizeof(buffer), "%ld", plan_item->cardinality_);
+        snprintf(buffer, sizeof(buffer), "%" PRId64, plan_item->cardinality_);
       } else {
         snprintf(buffer, sizeof(buffer), "%s", "more than 1.0e19");
       }
@@ -1130,7 +1105,7 @@ int ObSqlPlan::get_plan_table_formatter(ObIArray<ObSqlPlanItem*> &sql_plan_infos
     //EST COST
     if (OB_SUCC(ret)) {
       if (plan_item->cost_ >= 0) {
-        snprintf(buffer, sizeof(buffer), "%ld", plan_item->cost_);
+        snprintf(buffer, sizeof(buffer), "%" PRId64, plan_item->cost_);
       } else {
         snprintf(buffer, sizeof(buffer), "%s", "more than 1.0e19");
       }
@@ -1147,7 +1122,7 @@ int ObSqlPlan::get_plan_table_formatter(ObIArray<ObSqlPlanItem*> &sql_plan_infos
   return ret;
 }
 
-int ObSqlPlan::get_real_plan_table_formatter(ObIArray<ObSqlPlanItem*> &sql_plan_infos, 
+int ObSqlPlan::get_real_plan_table_formatter(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
                                             const ObExplainDisplayOpt& option,
                                             ObSqlPlan::PlanFormatHelper &format_helper)
 {
@@ -1160,7 +1135,6 @@ int ObSqlPlan::get_real_plan_table_formatter(ObIArray<ObSqlPlanItem*> &sql_plan_
     ObSqlPlanItem *plan_item = sql_plan_infos.at(i);
     if (OB_ISNULL(plan_item)) {
       ret = OB_ERR_UNEXPECTED;
-      LOG_WARN("unexpect null plan item", K(ret));
     }
     //ID
     if (OB_SUCC(ret)) {
@@ -1186,7 +1160,7 @@ int ObSqlPlan::get_real_plan_table_formatter(ObIArray<ObSqlPlanItem*> &sql_plan_
     //EST ROWS
     if (OB_SUCC(ret)) {
       if (plan_item->cardinality_ >= 0) {
-        snprintf(buffer, sizeof(buffer), "%ld", plan_item->cardinality_);
+        snprintf(buffer, sizeof(buffer), "%" PRId64, plan_item->cardinality_);
       } else {
         snprintf(buffer, sizeof(buffer), "%s", "more than 1.0e19");
       }
@@ -1198,7 +1172,7 @@ int ObSqlPlan::get_real_plan_table_formatter(ObIArray<ObSqlPlanItem*> &sql_plan_
     //EST COST
     if (OB_SUCC(ret)) {
       if (plan_item->cost_ >= 0) {
-        snprintf(buffer, sizeof(buffer), "%ld", plan_item->cost_);
+        snprintf(buffer, sizeof(buffer), "%" PRId64, plan_item->cost_);
       } else {
         snprintf(buffer, sizeof(buffer), "%s", "more than 1.0e19");
       }
@@ -1209,7 +1183,7 @@ int ObSqlPlan::get_real_plan_table_formatter(ObIArray<ObSqlPlanItem*> &sql_plan_
     }
     //REAL ROWS
     if (OB_SUCC(ret)) {
-      snprintf(buffer, sizeof(buffer), "%ld", plan_item->real_cardinality_);
+      snprintf(buffer, sizeof(buffer), "%" PRId64, plan_item->real_cardinality_);
       length = (int32_t) strlen(buffer);
       if (length > format_helper.column_len_.at(RealRows)) {
         format_helper.column_len_.at(RealRows) = length;
@@ -1217,7 +1191,7 @@ int ObSqlPlan::get_real_plan_table_formatter(ObIArray<ObSqlPlanItem*> &sql_plan_
     }
     //REAL COST
     if (OB_SUCC(ret)) {
-      snprintf(buffer, sizeof(buffer), "%ld", plan_item->real_cost_);
+      snprintf(buffer, sizeof(buffer), "%" PRId64, plan_item->real_cost_);
       length = (int32_t) strlen(buffer);
       if (length > format_helper.column_len_.at(RealCost)) {
         format_helper.column_len_.at(RealCost) = length;
@@ -1225,7 +1199,7 @@ int ObSqlPlan::get_real_plan_table_formatter(ObIArray<ObSqlPlanItem*> &sql_plan_
     }
     //IO TIME
     if (OB_SUCC(ret)) {
-      snprintf(buffer, sizeof(buffer), "%ld", plan_item->io_cost_);
+      snprintf(buffer, sizeof(buffer), "%" PRId64, plan_item->io_cost_);
       length = (int32_t) strlen(buffer);
       if (length > format_helper.column_len_.at(IoTime)) {
         format_helper.column_len_.at(IoTime) = length;
@@ -1233,7 +1207,7 @@ int ObSqlPlan::get_real_plan_table_formatter(ObIArray<ObSqlPlanItem*> &sql_plan_
     }
     //CPU TIME
     if (OB_SUCC(ret)) {
-      snprintf(buffer, sizeof(buffer), "%ld", plan_item->cpu_cost_);
+      snprintf(buffer, sizeof(buffer), "%" PRId64, plan_item->cpu_cost_);
       length = (int32_t) strlen(buffer);
       if (length > format_helper.column_len_.at(CpuTime)) {
         format_helper.column_len_.at(CpuTime) = length;
@@ -1256,16 +1230,16 @@ struct PrefixHelper {
   ObSEArray<int64_t, 4> color_idxs_;
   ObSEArray<bool, 4> with_line_;
   int32_t cur_color_idx_;
-  int set_value(int64_t idx, 
+  int set_value(int64_t idx,
                 int64_t item_idx,
-                bool with_line, 
+                bool with_line,
                 bool with_color);
   void pop_back();
 };
 
-int PrefixHelper::set_value(int64_t idx, 
+int PrefixHelper::set_value(int64_t idx,
                             int64_t item_idx,
-                            bool with_line, 
+                            bool with_line,
                             bool with_color)
 {
   int ret = OB_SUCCESS;
@@ -1273,7 +1247,6 @@ int PrefixHelper::set_value(int64_t idx,
     plan_item_idxs_.at(idx) = item_idx;
   } else if (idx > plan_item_idxs_.count()) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpect idx", K(ret));
   } else if (OB_FAIL(plan_item_idxs_.push_back(item_idx))) {
   }
 
@@ -1282,13 +1255,10 @@ int PrefixHelper::set_value(int64_t idx,
     color_idxs_.at(idx) = with_color ? cur_color_idx_++ : -1;
   } else if (idx > color_idxs_.count()) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpect idx", K(ret));
   } else if (!with_color &&
              OB_FAIL(color_idxs_.push_back(-1))) {
-    LOG_WARN("failed to push back idx", K(ret));
   } else if (with_color &&
              OB_FAIL(color_idxs_.push_back(cur_color_idx_++))) {
-    LOG_WARN("failed to push back idx", K(ret));
   }
 
   if (OB_FAIL(ret)) {
@@ -1296,7 +1266,6 @@ int PrefixHelper::set_value(int64_t idx,
     with_line_.at(idx) = with_line;
   } else if (idx > with_line_.count()) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpect idx", K(ret));
   } else if (OB_FAIL(with_line_.push_back(with_line))) {
   }
   return ret;
@@ -1309,7 +1278,7 @@ void PrefixHelper::pop_back()
   with_line_.pop_back();
 }
 
-int ObSqlPlan::get_operator_prefix(ObIArray<ObSqlPlanItem*> &sql_plan_infos, 
+int ObSqlPlan::get_operator_prefix(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
                                   const ObExplainDisplayOpt& option,
                                   PlanFormatHelper &format_helper)
 {
@@ -1337,7 +1306,6 @@ int ObSqlPlan::get_operator_prefix(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
     ObSqlPlanItem *plan_item = sql_plan_infos.at(i);
     if (OB_ISNULL(plan_item)) {
       ret = OB_ERR_UNEXPECTED;
-      LOG_WARN("unexpect null plan item", K(ret));
     } else {
       if (plan_item->depth_ > plan_level) {
         //child
@@ -1358,18 +1326,16 @@ int ObSqlPlan::get_operator_prefix(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
           ObSqlPlanItem *child1 = sql_plan_infos.at(i+1);
           if (OB_ISNULL(child1)) {
             ret = OB_ERR_UNEXPECTED;
-            LOG_WARN("unexpect null item", K(ret));
           } else if (child1->depth_ > plan_item->depth_) {
             need_line = true;
           }
         }
       }
-      if (OB_SUCC(ret) && 
-          OB_FAIL(prefix_helper.set_value(plan_level, 
-                                          i, 
-                                          need_line, 
+      if (OB_SUCC(ret) &&
+          OB_FAIL(prefix_helper.set_value(plan_level,
+                                          i,
+                                          need_line,
                                           option.with_color_))) {
-        LOG_WARN("failed to set value", K(ret));
       }
       buf_len = plan_level * 25;
       pos = 0;
@@ -1377,19 +1343,17 @@ int ObSqlPlan::get_operator_prefix(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
         buf = static_cast<char*>(allocator_.alloc(buf_len));
         if (OB_ISNULL(buf)) {
           ret = OB_ERR_UNEXPECTED;
-          LOG_WARN("allocate buffer failed", K(ret));
         }
       }
       //get prefix info
       for (int64_t j = 0; OB_SUCC(ret) && j < plan_level; ++j) {
         ObSqlPlanItem *parent_item = NULL;
-        if (j >= prefix_helper.with_line_.count() || 
+        if (j >= prefix_helper.with_line_.count() ||
             j >= prefix_helper.plan_item_idxs_.count() ||
             j >= prefix_helper.color_idxs_.count() ||
             prefix_helper.plan_item_idxs_.at(j) >= sql_plan_infos.count() ||
             OB_ISNULL(parent_item=sql_plan_infos.at(prefix_helper.plan_item_idxs_.at(j)))) {
           ret = OB_ERR_UNEXPECTED;
-          LOG_WARN("unexpect idx", K(ret));
         } else if (prefix_helper.with_line_.at(j)) {
           const char *txt = get_tree_line(0);
           if (plan_item->parent_id_ == parent_item->id_) {
@@ -1422,14 +1386,14 @@ int ObSqlPlan::get_operator_prefix(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
   return ret;
 }
 
-int ObSqlPlan::format_basic_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos, 
+int ObSqlPlan::format_basic_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
                                  const ObExplainDisplayOpt& option,
                                  PlanText &plan_text)
 {
   int ret = OB_SUCCESS;
   ObSqlPlan::PlanFormatHelper format_helper;
-  if (OB_FAIL(get_plan_table_formatter(sql_plan_infos, 
-                                       option, 
+  if (OB_FAIL(get_plan_table_formatter(sql_plan_infos,
+                                       option,
                                        format_helper))) {
   } else {
     BEGIN_BUF_PRINT;
@@ -1442,9 +1406,9 @@ int ObSqlPlan::format_basic_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
       ret = BUF_PRINTF(PLAN_WRAPPER);
     }
     if (OB_FAIL(ret)) {
-    } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) { 
+    } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
       /* Do nothing */
-    } else { 
+    } else {
       ret = BUF_PRINTF(COLUMN_SEPARATOR);
     }
     // print column n~ames
@@ -1470,12 +1434,11 @@ int ObSqlPlan::format_basic_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
       ObSqlPlanItem *plan_item = sql_plan_infos.at(i);
       if (OB_ISNULL(plan_item)) {
         ret = OB_ERR_UNEXPECTED;
-        LOG_WARN("unexpect null plan item", K(ret));
       }
       //ID
       if (OB_SUCC(ret)) {
         ret = BUF_PRINTF(COLUMN_SEPARATOR);
-        ret = BUF_PRINTF("%-*d", 
+        ret = BUF_PRINTF("%-*d",
                          format_helper.column_len_.at(Id),
                          plan_item->id_);
       }
@@ -1490,7 +1453,7 @@ int ObSqlPlan::format_basic_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
       }
       if (OB_SUCC(ret) && plan_item->operation_len_ > 0) {
         ret = BUF_PRINTF("%-*.*s",
-                         format_helper.column_len_.at(Operator) - 
+                         format_helper.column_len_.at(Operator) -
                          plan_item->depth_ * 2,
                          static_cast<int>(plan_item->operation_len_),
                          plan_item->operation_);
@@ -1500,13 +1463,13 @@ int ObSqlPlan::format_basic_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
         ret = BUF_PRINTF(COLUMN_SEPARATOR);
       }
       if (OB_SUCC(ret) && plan_item->object_alias_len_ > 0) {
-        ret = BUF_PRINTF("%-*.*s", 
+        ret = BUF_PRINTF("%-*.*s",
                          format_helper.column_len_.at(Name),
                          static_cast<int>(plan_item->object_alias_len_),
                          plan_item->object_alias_);
         ret = BUF_PRINTF(COLUMN_SEPARATOR);
       } else if (OB_SUCC(ret)) {
-        ret = BUF_PRINTF("%-*s", 
+        ret = BUF_PRINTF("%-*s",
                          format_helper.column_len_.at(Name),
                          "");
         ret = BUF_PRINTF(COLUMN_SEPARATOR);
@@ -1526,19 +1489,19 @@ int ObSqlPlan::format_basic_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
   return ret;
 }
 
-int ObSqlPlan::format_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos, 
+int ObSqlPlan::format_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
                                  const ObExplainDisplayOpt& option,
                                  PlanText &plan_text)
 {
   int ret = OB_SUCCESS;
   ObSqlPlan::PlanFormatHelper format_helper;
   if (option.with_real_info_) {
-    if (OB_FAIL(format_real_plan_table(sql_plan_infos, 
-                                       option, 
+    if (OB_FAIL(format_real_plan_table(sql_plan_infos,
+                                       option,
                                        plan_text))) {
     }
-  } else if (OB_FAIL(get_plan_table_formatter(sql_plan_infos, 
-                                       option, 
+  } else if (OB_FAIL(get_plan_table_formatter(sql_plan_infos,
+                                       option,
                                        format_helper))) {
   } else {
     BEGIN_BUF_PRINT;
@@ -1551,8 +1514,8 @@ int ObSqlPlan::format_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
       ret = BUF_PRINTF(PLAN_WRAPPER);
     }
     if (OB_FAIL(ret)) {
-    } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) { 
-    } else { 
+    } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
+    } else {
       ret = BUF_PRINTF(COLUMN_SEPARATOR);
     }
     // print column n~ames
@@ -1578,12 +1541,11 @@ int ObSqlPlan::format_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
       ObSqlPlanItem *plan_item = sql_plan_infos.at(i);
       if (OB_ISNULL(plan_item)) {
         ret = OB_ERR_UNEXPECTED;
-        LOG_WARN("unexpect null plan item", K(ret));
       }
       //ID
       if (OB_SUCC(ret)) {
         ret = BUF_PRINTF(COLUMN_SEPARATOR);
-        ret = BUF_PRINTF("%-*d", 
+        ret = BUF_PRINTF("%-*d",
                          format_helper.column_len_.at(Id),
                          plan_item->id_);
       }
@@ -1598,7 +1560,7 @@ int ObSqlPlan::format_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
       }
       if (OB_SUCC(ret) && plan_item->operation_len_ > 0) {
         ret = BUF_PRINTF("%-*.*s",
-                         format_helper.column_len_.at(Operator) - 
+                         format_helper.column_len_.at(Operator) -
                          plan_item->depth_ * 2,
                          static_cast<int>(plan_item->operation_len_),
                          plan_item->operation_);
@@ -1608,12 +1570,12 @@ int ObSqlPlan::format_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
         ret = BUF_PRINTF(COLUMN_SEPARATOR);
       }
       if (OB_SUCC(ret) && plan_item->object_alias_len_ > 0) {
-        ret = BUF_PRINTF("%-*.*s", 
+        ret = BUF_PRINTF("%-*.*s",
                          format_helper.column_len_.at(Name),
                          static_cast<int>(plan_item->object_alias_len_),
                          plan_item->object_alias_);
       } else if (OB_SUCC(ret)) {
-        ret = BUF_PRINTF("%-*s", 
+        ret = BUF_PRINTF("%-*s",
                          format_helper.column_len_.at(Name),
                          "");
       }
@@ -1621,11 +1583,11 @@ int ObSqlPlan::format_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
       if (OB_SUCC(ret)) {
         ret = BUF_PRINTF(COLUMN_SEPARATOR);
         if (plan_item->cardinality_ >= 0) {
-          ret = BUF_PRINTF("%-*ld", 
+          ret = BUF_PRINTF("%-*" PRId64 "",
                          format_helper.column_len_.at(EstRows),
                          plan_item->cardinality_);
         } else {
-          ret = BUF_PRINTF("%-*s", 
+          ret = BUF_PRINTF("%-*s",
                          format_helper.column_len_.at(EstRows),
                          "more than 1.0e19");
         }
@@ -1634,11 +1596,11 @@ int ObSqlPlan::format_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
       if (OB_SUCC(ret)) {
         ret = BUF_PRINTF(COLUMN_SEPARATOR);
         if (plan_item->cost_ >= 0) {
-          ret = BUF_PRINTF("%-*ld", 
+          ret = BUF_PRINTF("%-*" PRId64 "",
                          format_helper.column_len_.at(EstCost),
                          plan_item->cost_);
         } else {
-          ret = BUF_PRINTF("%-*s", 
+          ret = BUF_PRINTF("%-*s",
                          format_helper.column_len_.at(EstCost),
                          "more than 1.0e19");
         }
@@ -1659,13 +1621,13 @@ int ObSqlPlan::format_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
   return ret;
 }
 
-int ObSqlPlan::format_real_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos, 
+int ObSqlPlan::format_real_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
                                       const ObExplainDisplayOpt& option,
                                       PlanText &plan_text)
 {
   int ret = OB_SUCCESS;
   ObSqlPlan::PlanFormatHelper format_helper;
-  if (OB_FAIL(get_real_plan_table_formatter(sql_plan_infos, 
+  if (OB_FAIL(get_real_plan_table_formatter(sql_plan_infos,
                                             option,
                                             format_helper))) {
   } else {
@@ -1679,8 +1641,8 @@ int ObSqlPlan::format_real_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
       ret = BUF_PRINTF(PLAN_WRAPPER);
     }
     if (OB_FAIL(ret)) {
-    } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) { 
-    } else { 
+    } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
+    } else {
       ret = BUF_PRINTF(COLUMN_SEPARATOR);
     }
     // print column n~ames
@@ -1706,12 +1668,11 @@ int ObSqlPlan::format_real_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
       ObSqlPlanItem *plan_item = sql_plan_infos.at(i);
       if (OB_ISNULL(plan_item)) {
         ret = OB_ERR_UNEXPECTED;
-        LOG_WARN("unexpect null plan item", K(ret));
       }
       //ID
       if (OB_SUCC(ret)) {
         ret = BUF_PRINTF(COLUMN_SEPARATOR);
-        ret = BUF_PRINTF("%-*d", 
+        ret = BUF_PRINTF("%-*d",
                          format_helper.column_len_.at(Id),
                          plan_item->id_);
       }
@@ -1726,7 +1687,7 @@ int ObSqlPlan::format_real_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
       }
       if (OB_SUCC(ret) && plan_item->operation_len_ > 0) {
         ret = BUF_PRINTF("%-*.*s",
-                         format_helper.column_len_.at(Operator) - 
+                         format_helper.column_len_.at(Operator) -
                          plan_item->depth_ * 2,
                          static_cast<int>(plan_item->operation_len_),
                          plan_item->operation_);
@@ -1736,12 +1697,12 @@ int ObSqlPlan::format_real_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
         ret = BUF_PRINTF(COLUMN_SEPARATOR);
       }
       if (OB_SUCC(ret) && plan_item->object_alias_len_ > 0) {
-        ret = BUF_PRINTF("%-*.*s", 
+        ret = BUF_PRINTF("%-*.*s",
                          format_helper.column_len_.at(Name),
                          static_cast<int>(plan_item->object_alias_len_),
                          plan_item->object_alias_);
       } else if (OB_SUCC(ret)) {
-        ret = BUF_PRINTF("%-*s", 
+        ret = BUF_PRINTF("%-*s",
                          format_helper.column_len_.at(Name),
                          "");
       }
@@ -1749,11 +1710,11 @@ int ObSqlPlan::format_real_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
       if (OB_SUCC(ret)) {
         ret = BUF_PRINTF(COLUMN_SEPARATOR);
         if (plan_item->cardinality_ >= 0) {
-          ret = BUF_PRINTF("%-*ld", 
+          ret = BUF_PRINTF("%-*" PRId64 "",
                          format_helper.column_len_.at(EstRows),
                          plan_item->cardinality_);
         } else {
-          ret = BUF_PRINTF("%-*s", 
+          ret = BUF_PRINTF("%-*s",
                          format_helper.column_len_.at(EstRows),
                          "more than 1.0e19");
         }
@@ -1762,11 +1723,11 @@ int ObSqlPlan::format_real_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
       if (OB_SUCC(ret)) {
         ret = BUF_PRINTF(COLUMN_SEPARATOR);
         if (plan_item->cost_ >= 0) {
-          ret = BUF_PRINTF("%-*ld", 
+          ret = BUF_PRINTF("%-*" PRId64 "",
                          format_helper.column_len_.at(EstCost),
                          plan_item->cost_);
         } else {
-          ret = BUF_PRINTF("%-*s", 
+          ret = BUF_PRINTF("%-*s",
                          format_helper.column_len_.at(EstCost),
                          "more than 1.0e19");
         }
@@ -1774,28 +1735,28 @@ int ObSqlPlan::format_real_plan_table(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
       //REAL ROWS
       if (OB_SUCC(ret)) {
         ret = BUF_PRINTF(COLUMN_SEPARATOR);
-        ret = BUF_PRINTF("%-*ld", 
+        ret = BUF_PRINTF("%-*" PRId64 "",
                          format_helper.column_len_.at(RealRows),
                          plan_item->real_cardinality_);
       }
       //REAL COST
       if (OB_SUCC(ret)) {
         ret = BUF_PRINTF(COLUMN_SEPARATOR);
-        ret = BUF_PRINTF("%-*ld", 
+        ret = BUF_PRINTF("%-*" PRId64 "",
                          format_helper.column_len_.at(RealCost),
                          plan_item->real_cost_);
       }
       //IO COST
       if (OB_SUCC(ret)) {
         ret = BUF_PRINTF(COLUMN_SEPARATOR);
-        ret = BUF_PRINTF("%-*ld", 
+        ret = BUF_PRINTF("%-*" PRId64 "",
                          format_helper.column_len_.at(IoTime),
                          plan_item->io_cost_);
       }
       //CPU COST
       if (OB_SUCC(ret)) {
         ret = BUF_PRINTF(COLUMN_SEPARATOR);
-        ret = BUF_PRINTF("%-*ld", 
+        ret = BUF_PRINTF("%-*" PRId64 "",
                          format_helper.column_len_.at(CpuTime),
                          plan_item->cpu_cost_);
         ret = BUF_PRINTF(COLUMN_SEPARATOR);
@@ -1826,19 +1787,18 @@ int ObSqlPlan::format_plan_output(ObIArray<ObSqlPlanItem*> &sql_plan_infos, Plan
   } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
   } else if (OB_FAIL(BUF_PRINTF(SEPARATOR))) {
   } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
-  } 
+  }
   for (int64_t i = 0; OB_SUCC(ret) && i < sql_plan_infos.count(); ++i) {
     ObSqlPlanItem *plan_item = sql_plan_infos.at(i);
     int line_begin_pos = pos;
     //print output info
     if (OB_ISNULL(plan_item)) {
       ret = OB_ERR_UNEXPECTED;
-      LOG_WARN("unexpect null plan item", K(ret));
-    } else if (OB_FAIL(BUF_PRINTF("%3ld - ", i))) {
+    } else if (OB_FAIL(BUF_PRINTF("%3" PRId64 " - ", i))) {
       //do nothing
-    } else if (plan_item->projection_len_ <= 0 && 
+    } else if (plan_item->projection_len_ <= 0 &&
                OB_FAIL(BUF_PRINTF("output(nil)"))) {
-    } else if (plan_item->projection_len_ > 0 && 
+    } else if (plan_item->projection_len_ > 0 &&
                OB_FAIL(format_one_output_expr(buf,
                                               buf_len,
                                               pos,
@@ -1846,9 +1806,9 @@ int ObSqlPlan::format_plan_output(ObIArray<ObSqlPlanItem*> &sql_plan_infos, Plan
                                               plan_item->projection_,
                                               plan_item->projection_len_))) {
     } else if (OB_FAIL(BUF_PRINTF(", "))) {
-    } else if (plan_item->filter_predicates_len_ <= 0 && 
+    } else if (plan_item->filter_predicates_len_ <= 0 &&
                OB_FAIL(BUF_PRINTF("filter(nil)"))) {
-    } else if (plan_item->filter_predicates_len_ > 0 && 
+    } else if (plan_item->filter_predicates_len_ > 0 &&
                OB_FAIL(format_one_output_expr(buf,
                                               buf_len,
                                               pos,
@@ -1868,7 +1828,7 @@ int ObSqlPlan::format_plan_output(ObIArray<ObSqlPlanItem*> &sql_plan_infos, Plan
     } else if (plan_item->rowset_ <= 1) {
       //do nothing
     } else if (OB_FAIL(BUF_PRINTF(", "))) {
-    } else if (OB_FAIL(BUF_PRINTF("rowset=%ld", plan_item->rowset_))) {
+    } else if (OB_FAIL(BUF_PRINTF("rowset=%" PRId64 "", plan_item->rowset_))) {
     }
     //print access info
     if (OB_FAIL(ret)) {
@@ -1877,9 +1837,9 @@ int ObSqlPlan::format_plan_output(ObIArray<ObSqlPlanItem*> &sql_plan_infos, Plan
     } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
     } else if (OB_FALSE_IT(line_begin_pos=pos)) {
     } else if (OB_FAIL(BUF_PRINTF(OUTPUT_PREFIX))) {
-    } else if (plan_item->access_predicates_len_ <= 0 && 
+    } else if (plan_item->access_predicates_len_ <= 0 &&
                OB_FAIL(BUF_PRINTF("access(nil)"))) {
-    } else if (plan_item->access_predicates_len_ > 0 && 
+    } else if (plan_item->access_predicates_len_ > 0 &&
                OB_FAIL(format_one_output_expr(buf,
                                               buf_len,
                                               pos,
@@ -1911,7 +1871,7 @@ int ObSqlPlan::format_plan_output(ObIArray<ObSqlPlanItem*> &sql_plan_infos, Plan
     }
     if (OB_FAIL(ret)) {
     } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
-    } 
+    }
   }
   return ret;
 }
@@ -1955,8 +1915,8 @@ int ObSqlPlan::format_one_output_expr(char *buf,
       ++print_len;
     }
     if (OB_FAIL(ret)) {
-    } else if (OB_FAIL(BUF_PRINTF("%.*s", 
-                                  1, 
+    } else if (OB_FAIL(BUF_PRINTF("%.*s",
+                                  1,
                                   expr_info + last_pos))) {
     } else {
       ++last_pos;
@@ -1973,7 +1933,6 @@ int ObSqlPlan::format_used_hint(ObIArray<ObSqlPlanItem*> &sql_plan_infos, PlanTe
     //do nothing
   } else if (OB_ISNULL(sql_plan_infos.at(0))) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpect null plan item", K(ret));
   } else if (sql_plan_infos.at(0)->other_tag_len_ <= 0) {
     //do nothing
   } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
@@ -1981,8 +1940,8 @@ int ObSqlPlan::format_used_hint(ObIArray<ObSqlPlanItem*> &sql_plan_infos, PlanTe
   } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
   } else if (OB_FAIL(BUF_PRINTF(SEPARATOR))) {
   } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
-  } else if (OB_FAIL(BUF_PRINTF("%.*s", 
-                                static_cast<int>(sql_plan_infos.at(0)->other_tag_len_), 
+  } else if (OB_FAIL(BUF_PRINTF("%.*s",
+                                static_cast<int>(sql_plan_infos.at(0)->other_tag_len_),
                                 sql_plan_infos.at(0)->other_tag_))) {
   }
   return ret;
@@ -1996,7 +1955,6 @@ int ObSqlPlan::format_qb_name_trace(ObIArray<ObSqlPlanItem*> &sql_plan_infos, Pl
     //do nothing
   } else if (OB_ISNULL(sql_plan_infos.at(0))) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpect null plan item", K(ret));
   } else if (sql_plan_infos.at(0)->remarks_len_ <= 0) {
     //do nothing
   } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
@@ -2004,8 +1962,8 @@ int ObSqlPlan::format_qb_name_trace(ObIArray<ObSqlPlanItem*> &sql_plan_infos, Pl
   } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
   } else if (OB_FAIL(BUF_PRINTF(SEPARATOR))) {
   } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
-  } else if (OB_FAIL(BUF_PRINTF("%.*s", 
-                                static_cast<int>(sql_plan_infos.at(0)->remarks_len_), 
+  } else if (OB_FAIL(BUF_PRINTF("%.*s",
+                                static_cast<int>(sql_plan_infos.at(0)->remarks_len_),
                                 sql_plan_infos.at(0)->remarks_))) {
   }
   return ret;
@@ -2019,7 +1977,6 @@ int ObSqlPlan::format_outline(ObIArray<ObSqlPlanItem*> &sql_plan_infos, PlanText
     //do nothing
   } else if (OB_ISNULL(sql_plan_infos.at(0))) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpect null plan item", K(ret));
   } else if (sql_plan_infos.at(0)->other_xml_len_ <= 0) {
     //do nothing
   } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
@@ -2027,8 +1984,8 @@ int ObSqlPlan::format_outline(ObIArray<ObSqlPlanItem*> &sql_plan_infos, PlanText
   } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
   } else if (OB_FAIL(BUF_PRINTF(SEPARATOR))) {
   } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
-  } else if (OB_FAIL(BUF_PRINTF("%.*s", 
-                                static_cast<int>(sql_plan_infos.at(0)->other_xml_len_), 
+  } else if (OB_FAIL(BUF_PRINTF("%.*s",
+                                static_cast<int>(sql_plan_infos.at(0)->other_xml_len_),
                                 sql_plan_infos.at(0)->other_xml_))) {
   }
   return ret;
@@ -2045,18 +2002,17 @@ int ObSqlPlan::format_optimizer_info(ObIArray<ObSqlPlanItem*> &sql_plan_infos, P
   } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
   } else if (OB_FAIL(BUF_PRINTF(SEPARATOR))) {
   } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
-  } 
+  }
   for (int64_t i = 0; OB_SUCC(ret) && i < sql_plan_infos.count(); ++i) {
     if (OB_ISNULL(sql_plan_infos.at(i))) {
       ret = OB_ERR_UNEXPECTED;
-      LOG_WARN("unexpect null plan item", K(ret));
     } else if (sql_plan_infos.at(i)->optimizer_len_ <= 0) {
       //do nothing
-    } else if (OB_FAIL(BUF_PRINTF("%.*s", 
-                                  static_cast<int>(sql_plan_infos.at(i)->optimizer_len_), 
+    } else if (OB_FAIL(BUF_PRINTF("%.*s",
+                                  static_cast<int>(sql_plan_infos.at(i)->optimizer_len_),
                                   sql_plan_infos.at(i)->optimizer_))) {
     } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
-    } 
+    }
   }
   return ret;
 }
@@ -2069,12 +2025,11 @@ int ObSqlPlan::format_other_info(ObIArray<ObSqlPlanItem*> &sql_plan_infos, PlanT
     //do nothing
   } else if (OB_ISNULL(sql_plan_infos.at(0))) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpect null plan item", K(ret));
   } else if (sql_plan_infos.at(0)->other_len_ <= 0) {
     //do nothing
   } else if (OB_FAIL(BUF_PRINTF(NEW_LINE))) {
-  } else if (OB_FAIL(BUF_PRINTF("%.*s", 
-                                static_cast<int>(sql_plan_infos.at(0)->other_len_), 
+  } else if (OB_FAIL(BUF_PRINTF("%.*s",
+                                static_cast<int>(sql_plan_infos.at(0)->other_len_),
                                 sql_plan_infos.at(0)->other_))) {
   }
   return ret;
@@ -2087,7 +2042,7 @@ int ObSqlPlan::format_plan_to_json(ObIArray<ObSqlPlanItem*> &sql_plan_infos, Pla
   if (OB_FAIL(inner_format_plan_to_json(sql_plan_infos, 0, ret_val))) {
   } else {
     json::Tidy tidy(ret_val);
-    plan_text.pos_ += tidy.to_string(plan_text.buf_ + plan_text.pos_, 
+    plan_text.pos_ += tidy.to_string(plan_text.buf_ + plan_text.pos_,
                                      plan_text.buf_len_ - plan_text.pos_);
     if (plan_text.buf_len_ - plan_text.pos_ > 0) {
       plan_text.buf_[plan_text.pos_] = '\0';
@@ -2098,17 +2053,16 @@ int ObSqlPlan::format_plan_to_json(ObIArray<ObSqlPlanItem*> &sql_plan_infos, Pla
   return ret;
 }
 
-int ObSqlPlan::inner_format_plan_to_json(ObIArray<ObSqlPlanItem*> &sql_plan_infos, 
+int ObSqlPlan::inner_format_plan_to_json(ObIArray<ObSqlPlanItem*> &sql_plan_infos,
                                         int64_t info_idx,
                                         json::Value *&ret_val)
 {
   int ret = OB_SUCCESS;
   ret_val = NULL;
   ObSqlPlanItem *plan_item = NULL;
-  if (info_idx < 0 || info_idx >= sql_plan_infos.count() || 
+  if (info_idx < 0 || info_idx >= sql_plan_infos.count() ||
       OB_ISNULL(plan_item=sql_plan_infos.at(info_idx))) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpect info idx", K(ret));
   } else {
     ObIAllocator *allocator = &allocator_;
     json::Pair *id = NULL;
@@ -2257,7 +2211,6 @@ int ObSqlPlan::inner_format_plan_to_json(ObIArray<ObSqlPlanItem*> &sql_plan_info
         ObSqlPlanItem *child_plan = sql_plan_infos.at(i);
         if (OB_ISNULL(child_plan)) {
           ret = OB_ERR_UNEXPECTED;
-          LOG_WARN("unexpect null child plan", K(ret));
         } else if (plan_item->id_ != child_plan->parent_id_) {
           //do nothing
         } else {
@@ -2270,8 +2223,8 @@ int ObSqlPlan::inner_format_plan_to_json(ObIArray<ObSqlPlanItem*> &sql_plan_info
             ret = OB_ERROR;
             LOG_WARN("failed to new json Pair");
           } else if (OB_FAIL(ob_write_string(*allocator, child_name, child->name_))) {
-          } else if (OB_FAIL(SMART_CALL(inner_format_plan_to_json(sql_plan_infos, 
-                                                                  i, 
+          } else if (OB_FAIL(SMART_CALL(inner_format_plan_to_json(sql_plan_infos,
+                                                                  i,
                                                                   child->value_)))) {
           } else {
             ret_val->object_add(child);
@@ -2315,9 +2268,8 @@ int ObSqlPlan::plan_text_to_strings(PlanText &plan_text,
     if (plan_text.buf_[i] != line_stop_symbol) {
       //keep going
     } else if (i > last_pos &&
-               OB_FAIL(plan_strs.push_back(ObString(i - last_pos, 
+               OB_FAIL(plan_strs.push_back(ObString(i - last_pos,
                                                     plan_text.buf_ + last_pos)))) {
-      LOG_WARN("failed to push back plan text", K(ret));
     } else {
       last_pos = i + 1;
     }
@@ -2329,7 +2281,7 @@ int ObSqlPlan::prepare_and_store_session(ObSQLSessionInfo *session,
                                         ObSQLSessionInfo::StmtSavedValue *&session_value,
                                         transaction::ObTxDesc *&tx_desc,
                                         int64_t &nested_count,
-                                        bool &need_restore) 
+                                        bool &need_restore)
 {
   int ret = OB_SUCCESS;
   void *ptr = NULL;
@@ -2339,10 +2291,8 @@ int ObSqlPlan::prepare_and_store_session(ObSQLSessionInfo *session,
   need_restore = false;
   if (OB_ISNULL(session)) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpected session value", K(ret));
   } else if (OB_ISNULL(ptr = allocator_.alloc(sizeof(ObSQLSessionInfo::StmtSavedValue)))) {
     ret = OB_ALLOCATE_MEMORY_FAILED;
-    LOG_WARN("failed to alloc memory for saved session value", K(ret));
   } else {
     session_value = new(ptr) sql::ObSQLSessionInfo::StmtSavedValue();
     if (OB_FAIL(session->save_session(*session_value))) {
@@ -2364,12 +2314,11 @@ int ObSqlPlan::prepare_and_store_session(ObSQLSessionInfo *session,
 int ObSqlPlan::restore_session(ObSQLSessionInfo *session,
                               ObSQLSessionInfo::StmtSavedValue *&session_value,
                               transaction::ObTxDesc *tx_desc,
-                              int64_t nested_count) 
+                              int64_t nested_count)
 {
   int ret = OB_SUCCESS;
   if (OB_ISNULL(session) || OB_ISNULL(session_value)) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("unexpected session value or saved session value", K(ret));
   } else if (OB_FAIL(session->restore_session(*session_value))) {
   } else {
     transaction::ObTxDesc *new_tx_desc = session->get_tx_desc();
@@ -2416,7 +2365,7 @@ const char* ObSqlPlan::get_tree_line(int type)
   } else if (OB_FALSE_IT(db_character=ObCharset::charset_type_by_coll(coll_type))) {
   } else if (!(ObCharsetType::CHARSET_BINARY == db_character ||
             ObCharsetType::CHARSET_UTF8MB4 == db_character)) {
-    return tree_line[3+type%3];          
+    return tree_line[3+type%3];
   } else if ((ObCharsetType::CHARSET_BINARY == client_character ||
             ObCharsetType::CHARSET_UTF8MB4 == client_character) &&
             (ObCharsetType::CHARSET_BINARY == connection_character ||

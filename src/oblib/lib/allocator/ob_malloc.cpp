@@ -15,12 +15,13 @@
  */
 
 #include "ob_malloc.h"
-#include "lib/utility/utility.h"
+#include <inttypes.h>
 #include <cstdlib>
 #include <cstring>
 #if defined(__linux__)
 #include <malloc.h>
 #elif defined(__APPLE__)
+#include <TargetConditionals.h>
 #include <mach/mach.h>
 #include <malloc/malloc.h>
 #elif defined(_WIN32)
@@ -30,24 +31,10 @@
 #include <execinfo.h>
 #endif
 
-#if defined(ENABLE_SANITY)
-extern "C" {
-const char *je_malloc_conf =
-    "background_thread:false,dirty_decay_ms:1000,muzzy_decay_ms:0";
-}
-#elif defined(OB_HAVE_BUNDLED_JEMALLOC)
-extern "C" {
-const char *je_malloc_conf =
-    "background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0";
-}
-#endif
-
 namespace oceanbase
 {
 namespace common
 {
-std::atomic<int8_t> g_ob_malloc_backend(
-    static_cast<int8_t>(OB_MALLOC_BACKEND_UNINITIALIZED));
 static constexpr int64_t MEMORY_USAGE_TRACKER_RESOLVER_COUNT = 1024;
 std::atomic<MemoryUsageTrackerResolver>
     g_memory_usage_tracker_resolvers[MEMORY_USAGE_TRACKER_RESOLVER_COUNT];
@@ -55,12 +42,7 @@ std::atomic<MemoryUsageTrackerResolver>
 namespace
 {
 
-ObMallocBackend detect_ob_malloc_backend()
-{
-  return parse_ob_malloc_backend(std::getenv(ob_malloc_backend_env_name()));
-}
-
-#if defined(__APPLE__) && defined(OB_HAVE_BUNDLED_JEMALLOC)
+#if defined(__APPLE__) && defined(OB_HAVE_BUNDLED_JEMALLOC) && !defined(OB_USE_ASAN)
 malloc_zone_t *find_malloc_zone(const char *name)
 {
   malloc_zone_t **zones = nullptr;
@@ -118,78 +100,15 @@ bool promote_malloc_zone(malloc_zone_t *target)
 
 } // namespace
 
-const char *ob_malloc_backend_env_name()
+#if defined(__APPLE__) && defined(OB_HAVE_BUNDLED_JEMALLOC) && !defined(OB_USE_ASAN)
+bool configure_darwin_malloc_zone()
 {
-  return "MALLOC_BACKEND";
-}
-
-const char *ob_malloc_backend_name(const ObMallocBackend backend)
-{
-  const char *name = "unknown";
-  switch (backend) {
-    case OB_MALLOC_BACKEND_OBMALLOC:
-      name = "obmalloc";
-      break;
-    case OB_MALLOC_BACKEND_JEMALLOC:
-      name = "jemalloc";
-      break;
-    case OB_MALLOC_BACKEND_UNINITIALIZED:
-    case OB_MALLOC_BACKEND_UNKNOWN:
-    default:
-      break;
-  }
-  return name;
-}
-
-ObMallocBackend parse_ob_malloc_backend(const char *name)
-{
-  ObMallocBackend backend = OB_MALLOC_BACKEND_UNKNOWN;
-  if (NULL == name || '\0' == name[0]) {
-#if defined(OB_HAVE_BUNDLED_JEMALLOC)
-    backend = OB_MALLOC_BACKEND_JEMALLOC;
+#if TARGET_OS_IPHONE
+  return true;
 #else
-    backend = OB_MALLOC_BACKEND_OBMALLOC;
-#endif
-  } else if (0 == std::strcmp(name, "obmalloc")) {
-    backend = OB_MALLOC_BACKEND_OBMALLOC;
-  } else if (0 == std::strcmp(name, "jemalloc")) {
-#if defined(OB_HAVE_BUNDLED_JEMALLOC)
-    backend = OB_MALLOC_BACKEND_JEMALLOC;
-#endif
-  }
-  return backend;
-}
-
-ObMallocBackend initialize_ob_malloc_backend()
-{
-  static const ObMallocBackend backend = detect_ob_malloc_backend();
-  g_ob_malloc_backend.store(static_cast<int8_t>(backend), std::memory_order_relaxed);
-  return backend;
-}
-
-bool restore_malloc_backend_after_fork()
-{
-  // Forked children do not inherit background threads, so jemalloc resets the
-  // state to disabled; re-enable it after returning to normal child execution.
-  return !is_jemalloc_backend() || jemalloc_enable_background_threads();
-}
-
-#if defined(__APPLE__)
-bool configure_darwin_malloc_zone(const ObMallocBackend backend)
-{
-  bool configured = false;
-#if defined(OB_HAVE_BUNDLED_JEMALLOC)
   malloc_zone_t *jemalloc_zone = find_malloc_zone("jemalloc_zone");
-  if (is_jemalloc_backend(backend)) {
-    configured = promote_malloc_zone(jemalloc_zone);
-  } else if (is_ob_malloc_backend(backend)) {
-    malloc_zone_t *default_zone = find_malloc_zone("DefaultMallocZone");
-    configured = nullptr == jemalloc_zone || promote_malloc_zone(default_zone);
-  }
-#else
-  configured = is_ob_malloc_backend(backend);
+  return promote_malloc_zone(jemalloc_zone);
 #endif
-  return configured;
 }
 #endif
 
@@ -217,14 +136,12 @@ int64_t oceanbase::common::ob_malloc_usable_size(void *ptr)
 {
   int64_t usable_size = 0;
   if (nullptr != ptr) {
-#if defined(__linux__)
-    usable_size = is_jemalloc_backend()
-        ? static_cast<int64_t>(jemalloc_usable_size(ptr))
-        : static_cast<int64_t>(::malloc_usable_size(ptr));
+#if defined(OB_HAVE_BUNDLED_JEMALLOC) && !defined(OB_USE_ASAN)
+    usable_size = static_cast<int64_t>(jemalloc_usable_size(ptr));
+#elif defined(__linux__)
+    usable_size = static_cast<int64_t>(::malloc_usable_size(ptr));
 #elif defined(__APPLE__)
-    usable_size = is_jemalloc_backend()
-        ? static_cast<int64_t>(jemalloc_usable_size(ptr))
-        : static_cast<int64_t>(::malloc_size(ptr));
+    usable_size = static_cast<int64_t>(::malloc_size(ptr));
 #elif defined(_WIN32)
     usable_size = static_cast<int64_t>(::_msize(ptr));
 #endif
@@ -240,8 +157,8 @@ int oceanbase::common::ObMemBuf::ensure_space(const int64_t size, const lib::ObL
   int64_t buf_len = size > buf_size_ ? size : buf_size_;
 
   if (size <= 0 || (NULL != buf_ptr_ && buf_size_ <= 0)) {
-    _OB_LOG(WARN, "invalid param, size=%ld, buf_ptr_=%p, "
-              "buf_size_=%ld",
+    _OB_LOG(WARN, "invalid param, size=%" PRId64 ", buf_ptr_=%p, "
+              "buf_size_=%" PRId64 "",
               size, buf_ptr_, buf_size_);
     ret = OB_ERROR;
   } else if (NULL == buf_ptr_ || (NULL != buf_ptr_ && size > buf_size_)) {

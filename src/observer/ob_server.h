@@ -29,7 +29,7 @@
 #include "share/config/ob_config_manager.h"
 
 #include "share/tablet/ob_tablet_table_operator.h"
-#include "share/storage/ob_sqlite_connection_pool.h"
+#include "share/storage/local_store.h"
 #include "sql/ob_sql.h"
 #include "sql/das/ob_data_access_service.h"
 #include "sql/engine/px/ob_ddl_slice_store.h"
@@ -67,12 +67,13 @@
 #include "observer/ob_srv_network_frame.h"
 #include "observer/ob_service.h"
 #include "observer/ob_server_reload_config.h"
-#include "storage/slog_ckpt/ob_startup_accel_task_handler.h"
+#include "storage/meta_store/ob_startup_accel_task_handler.h"
 #include "storage/ddl/ob_ddl_heart_beat_task.h"
 
 #include "storage/ob_disk_usage_reporter.h"
 #include "storage/tx_storage/ob_access_service.h"
 #include "logservice/ob_server_log_block_mgr.h"
+#include "logservice/palf/log_io_adapter.h"
 
 
 
@@ -250,7 +251,7 @@ public:
   static ObServer &get_instance();
 
 public:
-  int init(const ObServerOptions &opts, const ObPLogWriterCfg &log_cfg);
+  int init(const ObServerOptions &opts);
   void destroy();
 
   // Start OceanBase server, this function is blocked after invoking
@@ -262,8 +263,8 @@ public:
   void set_stop();
   bool is_stopped();
   int wait_until_refreshed(
-      common::ObMySQLProxy &mysql_proxy,
-      int64_t timeout_us) override;
+      int64_t abs_timeout_us) override;
+  int get_min_dep_lsn(palf::LSN &min_dep_lsn) override;
 
 public:
   //Refer to ObPurgeCompletedMonitorInfoTask
@@ -347,10 +348,10 @@ private:
   ~ObServer();
 
   int init_config(const ObServerOptions &opts);
-  int init_opts_config(const ObServerOptions &opts, const char *optstr); // init configs from command line
+  int init_opts_config(const ObServerOptions &opts); // init configs from command line
   int init_data_dir_and_redo_dir(const ObServerOptions &opts);
   int init_self_addr();
-  int init_config_module(const char *optstr);
+  int init_config_module();
   int init_tz_info_mgr();
   int init_pre_setting();
   int init_network();
@@ -395,7 +396,6 @@ private:
   void deinit_fts();
 
 public:
-  static int get_network_speed_from_config_file(int64_t &network_speed);
 public:
   volatile bool need_ctas_cleanup_; //true: ObCTASCleanUpTask should traverse all table schemas to find the one need be dropped
 private:
@@ -416,6 +416,7 @@ private:
   bool need_bootstrap_;
   volatile bool has_stopped_;
   bool has_destroy_;
+  bool in_process_ = false;
   int clients_fd_ = -1;
 #ifdef _WIN32
   HANDLE clients_h_ = INVALID_HANDLE_VALUE;
@@ -428,7 +429,6 @@ private:
   common::ObMySQLProxy ddl_sql_proxy_;
 
   // The OceanBase configuration relating to.
-  common::ObServerConfig &config_;
   ObServerReloadConfig reload_config_;
   common::ObConfigManager config_mgr_;
   omt::ObTimezoneMgr &timezone_mgr_;
@@ -446,8 +446,8 @@ private:
   // The PL Engine
   pl::ObPL pl_engine_;
 
-  // Shared SQLite connection pool for meta database (config and tablet_meta tables)
-  share::ObSQLiteConnectionPool meta_db_pool_;
+  // Shared process-local persistent store
+  share::LocalStore local_store_;
 
   // The Oceanbase partition table relating to
   share::ObTabletTableOperator tablet_operator_;
@@ -483,7 +483,6 @@ private:
   common::ObTimer server_gtimer_;
   common::ObTimer sql_mem_timer_;
   common::ObTimer ctas_clean_up_timer_;
-  ObServerDutyTask duty_task_;
   ObSqlMemoryTimerTask sql_mem_task_;
   ObCTASCleanUpTask ctas_clean_up_task_;     // repeat & no retry
   ObRedefTableHeartBeatTask redef_table_heart_beat_task_;
@@ -495,6 +494,8 @@ private:
   sql::ObConnectResourceMgr conn_res_mgr_;
   ObDiskUsageReportTask disk_usage_report_task_;
 
+  palf::LogIODeviceWrapper log_device_;
+  share::StartupResult startup_result_;
   logservice::ObServerLogBlockMgr log_block_mgr_;
 
   // This handler is used to process tasks during startup. it can speed up the startup process.
@@ -508,7 +509,6 @@ public:
   share::ObISharedTimer * shared_timer() { return mods_shared_timer_; }
   blocksstable::ObSharedMacroBlockMgr * shared_macro_block_mgr() { return mods_shared_macro_block_mgr_; }
   storage::ObStorageMetaMemMgr * storage_meta_mem_mgr() { return mods_storage_meta_mem_mgr_; }
-  ObTableScanIteratorObjPool * table_scan_iterator_obj_pool() { return mods_table_scan_iterator_obj_pool_; }
   common::ObIOService * io_service() { return mods_io_service_; }
   storage::mds::ObMdsService * mds_service() { return mods_mds_service_; }
   share::ObSharedMemAllocMgr * shared_mem_alloc_mgr() { return mods_shared_mem_alloc_mgr_; }
@@ -657,6 +657,10 @@ public:
   {
     return &session_mgr_;
   }
+  query::ObIChangeStreamService * change_stream_service()
+  {
+    return this;
+  }
   oceanbase::common::ObOptStatMonitorManager * opt_stat_monitor_manager() { return mods_opt_stat_monitor_manager_; }
   omt::ObSrsService * srs_service() { return mods_srs_service_; }
   logservice::ObILocalLogHandler * internal_table_refresh_handler()
@@ -693,7 +697,6 @@ private:
   omt::ObSharedTimer * mods_shared_timer_ = nullptr;
   blocksstable::ObSharedMacroBlockMgr * mods_shared_macro_block_mgr_ = nullptr;
   storage::ObStorageMetaMemMgr * mods_storage_meta_mem_mgr_ = nullptr;
-  ObTableScanIteratorObjPool * mods_table_scan_iterator_obj_pool_ = nullptr;
   common::ObIOService * mods_io_service_ = nullptr;
   storage::mds::ObMdsService * mods_mds_service_ = nullptr;
   share::ObSharedMemAllocMgr * mods_shared_mem_alloc_mgr_ = nullptr;

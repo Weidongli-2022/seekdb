@@ -23,16 +23,16 @@ use crate::{
     NIO_MYSQL_ROW_BINARY, NIO_MYSQL_ROW_TEXT,
 };
 
-pub const MAX_LENENC_SIZE: usize = 9;
+pub(crate) const MAX_LENENC_SIZE: usize = 9;
 
 const ERROR_FIXED_SIZE: usize = 1 + 2 + 1 + 5;
 const AUTH_SWITCH_FIXED_SIZE: usize = 1 + 1;
 const FIELD_BASE_FIXED_SIZE: usize = 17;
-pub const MYSQL_TYPE_COMPLEX: u32 = 160;
+pub(crate) const MYSQL_TYPE_COMPLEX: u32 = 160;
 const MYSQL_TYPE_NOT_DEFINED: u32 = 65_535;
 
-pub use crate::capability::{CLIENT_PROTOCOL_41, CLIENT_SESSION_TRACK, CLIENT_TRANSACTIONS};
-pub const SERVER_SESSION_STATE_CHANGED: u16 = 1 << 14;
+pub(crate) use crate::capability::{CLIENT_PROTOCOL_41, CLIENT_SESSION_TRACK, CLIENT_TRANSACTIONS};
+pub(crate) const SERVER_SESSION_STATE_CHANGED: u16 = 1 << 14;
 
 const SESSION_TRACK_SYSTEM_VARIABLES: u8 = 0x00;
 const SESSION_TRACK_SCHEMA: u8 = 0x01;
@@ -504,7 +504,8 @@ where
         }
 
         if meta.state_changed {
-            checked_add_assign(&mut state_info_len, 4)?;
+            let tracker_len = if meta.use_standard_serialize { 3 } else { 4 };
+            checked_add_assign(&mut state_info_len, tracker_len)?;
         }
     }
 
@@ -875,8 +876,14 @@ where
 
             if meta.state_changed {
                 writer.put_u8(SESSION_TRACK_STATE_CHANGE)?;
-                writer.put_lenenc_usize(2)?;
-                writer.put_lenenc_bytes(b"1")?;
+                if meta.use_standard_serialize {
+                    // MySQL encodes the boolean tracker as one ASCII byte.
+                    writer.put_lenenc_usize(1)?;
+                    writer.put_u8(b'1')?;
+                } else {
+                    writer.put_lenenc_usize(2)?;
+                    writer.put_lenenc_bytes(b"1")?;
+                }
             }
         }
     } else if !message.is_empty() {

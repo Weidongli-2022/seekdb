@@ -17,6 +17,7 @@
 #define USING_LOG_PREFIX  SQL_ENG
 
 #include "ob_load_data_parser.h"
+#include <inttypes.h>
 #include "common/ob_hex_utils_base.h"
 #include "src/sql/engine/ob_exec_context.h"
 #include "sql/resolver/cmd/ob_load_data_stmt.h"
@@ -44,7 +45,6 @@ int ObCSVGeneralFormat::init_format(const ObDataInFileStruct &format,
 
   if (!ObCharset::is_valid_collation(file_cs_type)) {
     ret = OB_ERR_UNKNOWN_CHARSET;
-    LOG_WARN("invalid charset", K(ret), K(file_cs_type));
   } else {
     cs_type_ = ObCharset::charset_type_by_coll(file_cs_type);
     file_column_nums_ = file_column_nums;
@@ -68,7 +68,9 @@ int ObCSVGeneralParser::init(const ObDataInFileStruct &format,
   int ret = OB_SUCCESS;
 
   if (OB_FAIL(format_.init_format(format, file_column_nums, file_cs_type))) {
-  } else if (OB_FAIL(init_opt_variables())) {
+  } else {
+    format_.ignore_last_empty_col_ = false;
+    ret = init_opt_variables();
   }
 
   return ret;
@@ -112,7 +114,6 @@ int ObCSVGeneralParser::init_opt_variables()
   }
 
   if (OB_SUCC(ret) && OB_FAIL(fields_per_line_.prepare_allocate(format_.file_column_nums_))) {
-    LOG_WARN("fail to allocate memory", K(ret), K(format_.file_column_nums_));
   }
   return ret;
 }
@@ -159,11 +160,11 @@ int ObCSVGeneralFormat::to_json_kv_string(char *buf, const int64_t buf_len, int6
                      OPTION_NAMES[static_cast<int32_t>(ObCSVOptionsEnum::FIELD_DELIMITER)],
                      helper.convert(ObHexStringWrap(field_term_str_))));
   OZ(J_COMMA());
-  OZ(databuff_printf(buf, buf_len, pos, R"("%s":%ld)",
+  OZ(databuff_printf(buf, buf_len, pos, R"("%s":%" PRId64 ")",
                      OPTION_NAMES[static_cast<int32_t>(ObCSVOptionsEnum::ESCAPE)],
                      field_escaped_char_));
   OZ(J_COMMA());
-  OZ(databuff_printf(buf, buf_len, pos, R"("%s":%ld)",
+  OZ(databuff_printf(buf, buf_len, pos, R"("%s":%" PRId64 ")",
                      OPTION_NAMES[static_cast<int32_t>(ObCSVOptionsEnum::FIELD_OPTIONALLY_ENCLOSED_BY)],
                      field_enclosed_char_));
   OZ(J_COMMA());
@@ -171,7 +172,7 @@ int ObCSVGeneralFormat::to_json_kv_string(char *buf, const int64_t buf_len, int6
                      OPTION_NAMES[static_cast<int32_t>(ObCSVOptionsEnum::ENCODING)],
                      ObCharset::charset_name(cs_type_)));
   OZ(J_COMMA());
-  OZ(databuff_printf(buf, buf_len, pos, R"("%s":%ld)",
+  OZ(databuff_printf(buf, buf_len, pos, R"("%s":%" PRId64 ")",
                      OPTION_NAMES[static_cast<int32_t>(ObCSVOptionsEnum::SKIP_HEADER)],
                      skip_header_lines_));
   OZ(J_COMMA());
@@ -289,14 +290,12 @@ int ObCSVGeneralFormat::load_from_json_data(json::Pair *&node, ObIAllocator &all
     int64_t idx = 0;
     if (it_array.get_size() > 0
         && OB_FAIL(null_if_.allocate_array(allocator, it_array.get_size()))) {
-      LOG_WARN("allocate array failed", K(ret));
     }
     for (auto it_tmp = it_array.get_first();
          OB_SUCC(ret) && it_tmp != it_array.get_header() && it_tmp != NULL;
          it_tmp = it_tmp->get_next()) {
       if (OB_UNLIKELY(json::JT_STRING != it_tmp->get_type())) {
         ret = OB_ERR_UNEXPECTED;
-        LOG_WARN("null_if_ child is not string", K(ret), "type", it_tmp->get_type());
       } else {
         ObObj obj;
         OZ(ObHexUtilsBase::unhex(it_tmp->get_string(), allocator, obj));
@@ -540,7 +539,6 @@ int ObExternalFileFormat::to_string_with_alloc(ObString &str, ObIAllocator &allo
     ret = OB_SUCCESS;
     if (OB_ISNULL(buf = static_cast<char*>(allocator.alloc(buf_len)))) {
       ret = OB_ALLOCATE_MEMORY_FAILED;
-      LOG_WARN("failed to alloc buf", K(ret), K(buf_len));
     } else if (OB_FAIL(to_string(buf, buf_len, pos, into_outfile))) {
     }
   } while (OB_SIZE_OVERFLOW == ret);
@@ -583,17 +581,14 @@ int ObExternalFileFormat::load_from_string(const ObString &str, ObIAllocator &al
   ObArenaAllocator temp_allocator;
   if (OB_UNLIKELY(str.empty())) {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("format string is empty", K(ret), K(str));
   } else if (OB_FAIL(parser.init(&temp_allocator))) {
   } else if (OB_FAIL(parser.parse(str.ptr(), str.length(), data))) {
   } else if (NULL == data || json::JT_OBJECT != data->get_type()) {
     ret = OB_ERR_UNEXPECTED;
-    LOG_WARN("error json value", K(ret), KPC(data));
   } else {
     auto format_type_node = data->get_object().get_first();
     if (format_type_node->value_->get_type() != json::JT_STRING) {
       ret = OB_ERR_UNEXPECTED;
-      LOG_WARN("unexpected json format", K(ret), K(str));
     } else {
       ObString format_type_str = format_type_node->value_->get_string();
       for (int i = 0; i < array_elements(ObExternalFileFormat::FORMAT_TYPE_STR); ++i) {
@@ -610,7 +605,6 @@ int ObExternalFileFormat::load_from_string(const ObString &str, ObIAllocator &al
           break;
         default:
           ret = OB_ERR_UNEXPECTED;
-          LOG_WARN("invalid format type", K(ret), K(format_type_str));
           break;
       }
     }
@@ -628,13 +622,12 @@ int ObExternalFileFormat::mock_gen_column_def(
   switch (format_type_) {
     case CSV_FORMAT: {
       uint64_t file_column_idx = column.get_column_id() - OB_APP_MIN_COLUMN_ID + 1;
-      if (OB_FAIL(temp_str.append_fmt("%s%lu", N_EXTERNAL_FILE_COLUMN_PREFIX, file_column_idx))) {
+      if (OB_FAIL(temp_str.append_fmt("%s%" PRIu64 "", N_EXTERNAL_FILE_COLUMN_PREFIX, file_column_idx))) {
       }
       break;
     }
     default: {
       ret = OB_ERR_UNEXPECTED;
-      LOG_WARN("unexpected format", K(ret), K(format_type_));
     }
 
   }
@@ -661,7 +654,6 @@ int ObExternalFileFormat::get_format_file_extension(FormatType format_type, ObSt
     }
     default: {
       ret = OB_ERR_UNEXPECTED;
-      LOG_WARN("unexpected to get format file extension", K(ret), K(format_type_));
     }
   }
   return ret;

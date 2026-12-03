@@ -242,9 +242,9 @@ public:
   {}
 
   std::string Name() override { return "ObVsagSearchAlloc"; }
-  void* Allocate(uint64_t size) override;
+  void* Allocate(vsag::AllocatorSize size) override;
   void Deallocate(void* p) override { alloc_.free(p); };
-  void* Reallocate(void* p, uint64_t size) override;
+  void* Reallocate(void* p, vsag::AllocatorSize size) override;
   int64_t hold() { return alloc_.total(); }
   int64_t used() { return alloc_.used(); }
   void reset() { alloc_.reset(); }
@@ -268,6 +268,7 @@ public:
       incr_iter_ctx_(nullptr),
       snap_iter_ctx_(nullptr),
       bitmaps_(nullptr),
+      bitmap_view_ready_(false),
       pre_filter_(nullptr),
       vec_data_(),
       allocator_(allocator),
@@ -283,6 +284,7 @@ public:
                      const sql::ExprFixedArray &rowkey_exprs, const ObIArray<int64_t> &extra_in_rowkey_idxs);
   bool is_prefilter_valid();
   bool is_range_prefilter();
+  ObHnswBitmapFilter *get_pre_filter() { return pre_filter_; }
   ObObj *get_vids() { return vec_data_.vids_; }
   ObObj *get_vectors() { return vec_data_.vectors_; }
   int64_t get_curr_idx() { return vec_data_.curr_idx_; }
@@ -326,6 +328,7 @@ private:
   void *incr_iter_ctx_;
   void *snap_iter_ctx_;
   ObVectorIndexRoaringBitMap *bitmaps_;
+  bool bitmap_view_ready_; // Query-local index-id view; do not merge newer shared state.
   ObHnswBitmapFilter *pre_filter_;  // pre filter only
   ObVectorParamData vec_data_;
   ObIAllocator *allocator_;       // allocator for vec_lookup_op, used to allocate memory for final query result
@@ -719,7 +722,8 @@ public:
   int complete_index_mem_data(SCN read_scn,
                               common::ObNewRowIterator *row_iter,
                               blocksstable::ObDatumRow *last_row,
-                              ObArray<uint64_t> &i_vids);
+                              ObArray<uint64_t> &i_vids,
+                              ObVectorQueryAdaptorResultContext *ctx);
   int complete_index_mem_data_incremental(ObVectorQueryAdaptorResultContext *ctx,
                                          SCN query_scn,
                                          ObArray<uint64_t> &i_vids);

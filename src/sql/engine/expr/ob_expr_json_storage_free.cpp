@@ -75,13 +75,11 @@ int ObExprJsonStorageFree::calc(ObEvalCtx &ctx, const ObDatum &data, ObDatumMeta
       LOG_USER_ERROR(OB_ERR_INVALID_JSON_TEXT);
     } else if (OB_FAIL(ObTextStringHelper::read_real_string_data(
                    ctx.exec_ctx_, *allocator, data, meta, has_lob_header, j_str))) {
-    } else if (OB_FAIL(ObJsonBaseFactory::get_json_base(allocator, j_str, j_in_type,
-                                                        j_in_type, j_base, 0,
+    } else if (OB_FAIL(ObJsonBaseFactory::get_json_base(allocator, j_str, j_in_type, j_base, 0,
                                                         ObJsonExprHelper::get_json_max_depth_config()))) {
       if (ret == OB_ERR_INVALID_JSON_TEXT) {
         LOG_USER_ERROR(OB_ERR_INVALID_JSON_TEXT);
       }
-      LOG_WARN("fail to get json base", K(ret), K(type), K(j_str), K(j_in_type));
     } else if (OB_FAIL(j_base->get_free_space(free_space))) {
     } else {
       res.set_int32(free_space);
@@ -101,7 +99,6 @@ int ObExprJsonStorageFree::eval_json_storage_free(const ObExpr &expr, ObEvalCtx 
 
   if (OB_ISNULL(arg)) {
     ret = OB_ERR_NULL_VALUE;
-    LOG_WARN("arg is null", K(ret));
   } else if (OB_FAIL(arg->eval(ctx, datum))) {
   } else {
     ObEvalCtx::TempAllocGuard tmp_alloc_g(ctx);
