@@ -1,3 +1,0 @@
-same reader, then new read: (129, 129, 89)
-exit after commit: False reopened price: 129
-exit after commit: True reopened price: 89

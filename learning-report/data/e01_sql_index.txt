@@ -1,5 +1,0 @@
-SCAN resource; USE TEMP B-TREE FOR ORDER BY rows: 10
-rows satisfying collection_id and seq: 20
-SEARCH resource USING COVERING INDEX idx_a (collection_id=? AND active=? AND seq>?) rows: 10
-SEARCH resource USING INDEX idx_a (collection_id=? AND active=? AND seq>?) rows: 10
-SEARCH resource USING COVERING INDEX idx_b (collection_id=? AND seq>?) rows: 10

@@ -1,4 +1,0 @@
-numpy==2.4.6
-faiss-cpu==1.11.0
-matplotlib==3.11.2
-Pillow>=10

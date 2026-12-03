@@ -1,8 +1,0 @@
-front exact: [1, 2, 3]
-limit: 10 returned: [1, 2, 3] hits: 3
-limit: 16 returned: [1, 2, 3] hits: 3
-limit: 17 returned: [1, 2, 3] hits: 3
-tail exact: [15, 16, 17]
-limit: 10 returned: [] hits: 0
-limit: 16 returned: [15, 16] hits: 2
-limit: 17 returned: [15, 16, 17] hits: 3

@@ -1,3 +1,0 @@
-after rollback: READY old, jobs: 0
-published before exit: False ('PENDING', None) updated: 1 after: ('READY', 'new')
-published before exit: True ('READY', 'new') updated: 0 after: ('READY', 'new')
